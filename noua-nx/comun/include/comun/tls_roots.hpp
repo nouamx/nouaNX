@@ -11,8 +11,8 @@
 
 // noua-nx's root certificates (noua-nx's certs/, from Mozilla's list), one per
 // file because the console's TLS reads one CA from a file: Let's Encrypt (ISRG
-// X1, X2) and Google Trust Services (Cloudflare's sites: nlib.cc, SteamGridDB,
-// Discord), and Sectigo (GitHub, the updates). The console's own store is older and refuses some chains. perform()
+// X1, X2) and Google Trust Services (Cloudflare's sites: nlib.cc, SteamGridDB),
+// and Sectigo (GitHub, the updates). The console's own store is older and refuses some chains. perform()
 // tries a refused host with each of them once (still verified), keeps the one
 // that worked for that host, and drops it again if it stops working, so a
 // request is never worse off than with the console's store alone.

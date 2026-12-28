@@ -54,8 +54,8 @@ constexpr size_t kHeapLadder[] = {
     288u * 1024u * 1024u,
     256u * 1024u * 1024u,
     kMenuAppletHeapSize,
-    // With a title suspended the applet pool can be short (Spotify playing in
-    // a game): with no heap at all the menu can't even open its log, and
+    // With a title suspended the applet pool can be short (a sysmodule playing
+    // music in a game): with no heap at all the menu can't even open its log, and
     // closes itself to a black screen. Peak use is ~50-80 MiB.
     192u * 1024u * 1024u,
     160u * 1024u * 1024u,
@@ -74,7 +74,7 @@ extern "C" void __libnx_initheap(void) {
     size_t granted = 0;
     // 64 MiB of the applet pool stay free (cristowo/SwitchU's fix): a sysmodule
     // in the applet pool, Switify's service, takes its memory from what this
-    // limit says is free. With the 416 MiB rung taken, Spotify playing left
+    // limit says is free. With the 416 MiB rung taken, music playing left
     // 124 KiB: every picture was refused (the covers went) and HOME over a game
     // couldn't make its first texture (a black screen, 2026-11-10).
     size_t available = 0;

@@ -16,12 +16,12 @@ struct Ajustes {
     int tema = 1;                                // los de noua::tono: 0 transparente, 1 oscuro, 2 automático, 3 claro, 10 adaptativo, 11 personalizado, 12 transparente y oscuro
     int matiz = 205, saturacion = 75, brillo = 85; // el color personalizado: 0..359, 0..100, 0..100
     bool alfabetico = false, alfabeticoHb = true; // los juegos y, aparte, los homebrew: por nombre, o los más recientes primero
-    int vistaBloqueo = 2;                          // 0 el juego, 1 la pantalla de inicio, 2 el color del tema, 3 la foto
+    int vistaBloqueo = 4;                          // 0 el juego, 1 la pantalla de inicio, 2 el color del tema, 3 la foto, 4 las luces de noua
     bool fotoInicio = false;                       // la foto también (o solo) es el fondo del inicio
     bool luzHome = true;                           // la luz del botón HOME avisa de las actualizaciones
     int ultimaBusqueda = 0;                        // el día (aaaammdd) en que se buscó la última actualización
     int fallosBusqueda = 0;                        // búsquedas automáticas fallidas ese día (a las 3 se deja)
-    bool fondoNoua = false;                        // el wallpaper de nouaNX ya se copió a la carpeta wallpapers
+    bool fondoNoua = false;                        // quedó el wallpaper de antes en la carpeta wallpapers: falta quitarlo
     std::string foto;                              // de dónde salió; lista para usarse está en kFondo
     bool bloqueo = true, movimiento = true, reloj24 = true, ampm = true, sonidos = true;
     bool verTiempo = true;                       // el tiempo jugado de cada juego
@@ -47,8 +47,12 @@ struct Ajustes {
     int volMusica = 50;                          // 0..100
     std::string musicaPista;                     // la que sonaba al cerrarse el menú, y en qué segundo: ahí sigue al volver
     double musicaSeg = 0;
-    bool musicaPausa = false;
-    bool verHomebrew = true;                     // la pestaña Homebrew del inicio                    // la pausó el usuario: sigue en pausa al volver
+    bool musicaPausa = false;                    // la pausó el usuario: sigue en pausa al volver
+    std::set<int> sinPestana;                    // las pestañas del inicio que no se ven (kJuegos, kHomebrew...)
+    std::vector<int> ordenPestana;               // en qué orden van; vacío: como vienen
+    int principal = 0;                           // la pestaña con la que se empieza y a la que vuelve HOME
+    std::vector<std::pair<std::string, std::set<std::string>>> colecciones; // nombre (no se repite) y lo que lleva: ids o rutas
+    std::string enColeccion;                     // desde cuál se abrió lo último: ahí se vuelve
     std::string idioma;                          // "" = el de la consola; si no, "es", "en" o "pt"
     bool desarrollador = true;                   // con pruebas.txt: apagado, se ve como la versión pública
     bool soloLectura = false;                    // modo mínimo: no se toca lo guardado

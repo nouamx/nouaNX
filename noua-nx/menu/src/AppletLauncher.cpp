@@ -188,10 +188,6 @@ void AppletLauncher::terminateApplication() {
         DebugLog::log("[launcher] terminate command FAIL: 0x%X", rc);
 }
 
-void AppletLauncher::checkRunningApplication() {
-}
-
-// ponytail: the daemon has no eShop/News/Web/Friends messages yet; homebrew build only.
 namespace {
 constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 constexpr const char* kHbmenuOriginal = "sdmc:/hbmenu.nro.noua-original";
@@ -428,10 +424,6 @@ static bool startHomebrew(uint64_t hostTitleId, AccountUid uid,
     return true;
 }
 
-bool AppletLauncher::launchSphaira(uint64_t hostTitleId, AccountUid uid) {
-    return launchNro("sphaira", hostTitleId, uid);
-}
-
 bool AppletLauncher::launchNro(const std::string& path, uint64_t hostTitleId, AccountUid uid,
                                NroMode mode) {
     if (!prepareHbl()) {
@@ -446,20 +438,6 @@ bool AppletLauncher::launchNro(const std::string& path, uint64_t hostTitleId, Ac
     return false;
 }
 
-Result AppletLauncher::createMii() { launchMiiEditor(); return 0; }
-// The daemon runs the friends applet (MyPage) on the requested screen.
-Result AppletLauncher::openFriendScreen(FriendScreen screen, AccountUid uid) {
-    const uint32_t type = screen == FriendScreen::AddFriend
-        ? FriendsLaArgType_ShowMethodsOfSendingFriendRequest
-        : FriendsLaArgType_ShowReceivedFriendRequestList;
-    Result rc = ordenes::launchFriendsScreen(uid, type);
-    DebugLog::log("[launcher] friends screen rc=0x%X", rc);
-    if (R_SUCCEEDED(rc)) {
-        if (m_cb.playSfxModalHide) m_cb.playSfxModalHide();
-        if (m_cb.requestExit)      m_cb.requestExit();
-    }
-    return rc;
-}
 // noua-nx: restarting into hekate. Atmosphère boots a payload it's handed
 // (bpc:ams) instead of the system on the next restart: hekate's own copy in
 // bootloader/, else Atmosphère's reboot payload (usually hekate too).

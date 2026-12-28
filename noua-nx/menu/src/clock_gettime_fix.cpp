@@ -1,9 +1,9 @@
 // clock_gettime() for HOME.
 //
 // From the HOME menu process on firmware 20.2.0 the libc clock_gettime() fails (-1) for CLOCK_MONOTONIC and
-// CLOCK_REALTIME alike (seen in discord.log), while the system tick works. libcurl times everything with it, so
-// every request ended "Timeout was reached" within milliseconds, before a name was even looked up (ip=none): the
-// Discord login, the Theme Shop catalog. This one replaces the libc's: the monotonic clock comes from the system
+// CLOCK_REALTIME alike, while the system tick works. libcurl times everything with it, so
+// every request ended "Timeout was reached" within milliseconds, before a name was even looked up (ip=none).
+// This one replaces the libc's: the monotonic clock comes from the system
 // tick, the wall clock from the console's time service (falling back to the tick, so it still moves).
 #include <switch.h>
 

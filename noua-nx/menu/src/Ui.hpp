@@ -32,21 +32,22 @@ public:
     virtual void icono(const char* nombre, float cx, float cy, float t, C c) = 0;
 };
 
-enum class Bloqueo { Juego, Inicio, Color, Foto }; // lo que se ve tras la pantalla de bloqueo: se guardan en ese orden
+enum class Bloqueo { Juego, Inicio, Color, Foto, Luces }; // lo que se ve tras la pantalla de bloqueo: se guardan en ese orden
 enum class Boton { Izq, Der, Arr, Aba, A, B, X, Y, Mas, Menos, L, Rr, ZL, ZR, Home };
 enum class Arte { Miniatura, Caratula, Fondo }; // lo que se puede cambiar de una tarjeta
-enum class Tipo { Juego, Homebrew, Sistema };
+enum class Tipo { Juego, Homebrew, Sistema, Coleccion };
+enum { kJuegos, kHomebrew, kSistema, kColecciones, kPaginas }; // las pestañas
 
 struct Elem {
     std::uint64_t id = 0;
     std::string nombre, sub;     // sub: lo que dice bajo el nombre una app
-    std::string accion;          // Sistema: qué abre
+    std::string accion;          // Sistema: qué abre; Coleccion: "nueva" es la que crea otra
     std::uint64_t segundos = 0;  // jugados
     std::uint64_t ultima = 0;    // cuándo se abrió
     Tipo tipo = Tipo::Juego;
     bool fijo = false;
     bool enJuegos = false;       // un homebrew que también sale en Juegos
-    bool oculto = false;         // un homebrew que no sale en Homebrew, salvo que se pidan los ocultos
+    bool oculto = false;         // no sale en su pestaña (un homebrew, salvo que se pidan los ocultos)
     int cartucho = 0;            // 1: necesita su cartucho y no está puesto; 2: está puesto
 };
 // Un tema: el cristal con un ligero color. `vidrio` es oscuro para que las letras blancas se lean.
@@ -104,8 +105,8 @@ public:
     virtual Tex cuadrada(const Elem& e) = 0;
     virtual Tex alta(const Elem& e) = 0;
     virtual Tex soloAlta(const Elem& e) { return alta(e); } // la carátula alta, sin caer en el icono: nullptr si no hay
-    virtual Tex mural(const Elem&) { return nullptr; }   // Sistema y homebrew: su luz de color, con el icono encima; nullptr, sin ella
     virtual Tex paisaje(const Elem& e) = 0;
+    virtual Tex lucesNoua() = 0;                          // el fondo de luces de la pantalla de bloqueo
     virtual Tex foto() = 0;                               // la del usuario; nullptr: no hay o viene en camino
     virtual bool colores(const Elem& e, C out[2]) = 0;    // los de su imagen; false: todavía no se sabe o no tiene
     virtual Ficha ficha(const Elem& e) = 0;
@@ -126,7 +127,12 @@ public:
     virtual void renombrar(const Elem& e) = 0;
     virtual void fijar(const Elem& e) = 0;
     virtual void mostrarEnJuegos(const Elem& e) = 0;
-    virtual void ocultar(const Elem& e) = 0;              // o volver a mostrarlo en Homebrew
+    virtual void ocultar(const Elem& e) = 0;              // o volver a mostrarlo en su pestaña
+    // Colecciones
+    virtual const std::vector<Elem>& deColeccion(const Elem& e) = 0; // los primeros de adentro, para su imagen
+    virtual void abrirColeccion(const Elem* e) = 0;       // nullptr: de vuelta a la lista de colecciones
+    virtual void opcionesColeccion(const Elem* e) = 0;    // nullptr: la que está abierta
+    virtual void colecciones(const Elem& e) = 0;          // en cuáles está un juego
     virtual void desbloqueada() {}                        // se quitó la pantalla de bloqueo
     virtual void borrar(const Elem& e) = 0;
     virtual void finOpciones(const Elem& e) = 0;
@@ -150,7 +156,8 @@ struct Muelle {
 class Ui {
 public:
     explicit Ui(Consola& c) : con(c) {}
-    void listas(std::vector<Elem> juegos, std::vector<Elem> homebrew, std::vector<Elem> sistema);
+    void listas(std::vector<Elem> juegos, std::vector<Elem> homebrew, std::vector<Elem> sistema, std::vector<Elem> colecciones);
+    void entrar(std::uint64_t id);              // se abrió o se cerró una colección: sus tarjetas llegan de nuevo, en esa (o la primera)
     void elegir(std::uint64_t id, int pagina = -1); // sin animar; pagina: buscarlo solo en esa pestaña
     void volverDeJuego(std::uint64_t id);      // la imagen se encoge hasta su tarjeta
     void boton(Boton b);
@@ -194,11 +201,12 @@ public:
     const std::vector<Elem>& pagina(int i) const { return m_pag[i]; }
     bool fotoInicio = false;                   // el fondo es la foto del usuario, no la imagen de cada juego
     int ocultos = 0;                           // cuántos homebrew están ocultos
+    int juegosOcultos = 0;
     bool verOcultos = false;
     std::uint64_t elegida() const { const Elem* e = actual(); return e ? e->id : 0; }
-    int enPagina() const { return m_p; }       // 0 Juegos, 1 Homebrew, 2 Sistema
-    bool sinHomebrew = false;                  // la pestaña Homebrew no se ve: ZL/ZR y el dedo la saltan
-    void ponHomebrew(bool ver) { if (sinHomebrew == !ver) return; sinHomebrew = !ver; m_dockListo = false; if (!ver && m_p == 1) { m_p = 0; armar(); colocar(); } }
+    int enPagina() const { return m_p; }       // kJuegos, kHomebrew...
+    void ponPestanas(std::vector<int> v, int principal, bool alPrincipal = false); // las que se ven, en orden; la principal, donde empieza y a donde vuelve HOME
+    std::string coleccion;                     // cómo se llama la abierta; vacío: se ve la lista de colecciones
     const std::vector<Elem>& visibles() const { return m_pag[m_p]; }
     int elegido() const { return m_sel[m_p]; }
     bool enOpciones() const { return m_det; }
@@ -247,16 +255,19 @@ private:
         std::function<void(std::string)> listo;
         Muelle e;
     };
-    enum Op { Jugar, Miniatura, Caratula, Fondo, Nombre, Fijar, EnJuegos, EnHomebrew, Restablecer, Borrar };
+    enum Op { Jugar, Miniatura, Caratula, Fondo, Nombre, Fijar, EnJuegos, EnHomebrew, Visible, EnColecciones, Restablecer, Borrar }; // Visible: un juego, en Juegos
     struct Zona { R r; std::function<void()> f; };
     struct ZonaBarra { R r; Panel* p; int i; float x, w; }; // x, w: donde va de 0 a 1
     enum class Gesto { Nada, Toque, Muerto, Barra, Lista, Panel, Dock, Fila, Todo };
 
     Consola& con;
-    std::vector<Elem> m_pag[3];
+    std::vector<Elem> m_pag[kPaginas];
+    std::vector<int> m_pest{kJuegos, kHomebrew, kSistema}; // las pestañas que se ven
+    int m_princ = kJuegos;
+    int lugar(int p) const { for (size_t i = 0; i < m_pest.size(); ++i) if (m_pest[i] == p) return static_cast<int>(i); return -1; }
     bool m_respira = false;                // la cápsula de la batería respira: baja una actualización
     std::vector<Ficha3> m_t;
-    int m_p = 0, m_sel[3] = {0, 0, 0}, m_di = 0;
+    int m_p = 0, m_sel[kPaginas] = {}, m_di = 0;
     bool m_todo = false, m_det = false;
     bool m_edita = false; // en opciones: izquierda y derecha cambian la imagen elegida
     int m_tira = 1;       // la última de las tres que se eligió
@@ -296,11 +307,14 @@ private:
     Muelle m_cap{1, 1, 0}; // las cápsulas: 0 cortas (bloqueo), 1 con su L y su R
     Muelle m_bat;     // la batería de la cápsula, en la esquina del panel rápido
     float m_cas = 0; // segundos desde que empezaron a aparecer las opciones
-    Muelle m_dv, m_lx, m_lw, m_par, m_nombre;
+    Muelle m_dv, m_col, m_lx, m_ds, m_par, m_nombre;
     Tex m_fa = nullptr, m_fb = nullptr;
     float m_fm = 1;
     Panel m_panel, m_menu;
     Panel m_lado;                 // las secciones de Ajustes
+    Muelle m_ladoY;               // cuánto va recorrida su lista
+    bool m_foLado = false;        // dónde estaba lo elegido: en las secciones o en el panel
+    Panel* m_gLista = &m_panel;   // la lista que lleva el dedo
     bool m_entraAj = false;       // abriendo una sección: el panel sigue grande
     bool m_mudo = false;          // cambiando de sección con las flechas: sin el sonido de abrir
     R finPanel() const;           // dónde queda el panel abierto
@@ -335,7 +349,9 @@ private:
     const ZonaBarra* barraEn(float x, float y) const;
     void ponBarra(const ZonaBarra& b, float x);
     // medidas del dock, hechas al dibujar
-    float m_dockX[3] = {}, m_dockW[3] = {}, m_dockAncho = 0;
+    float m_dockW = 0, m_dockAncho = 0;    // lo que mide cada pestaña y toda la barra: se ven dos y las demás se recorren (m_ds)
+    int m_dockPri = 0;                     // la primera de las que se ven
+    void apuntaDock();
     bool m_dockListo = false;
     // fondo ya copiado
     Tex m_ca = nullptr, m_cb = nullptr;
@@ -345,6 +361,7 @@ private:
     int& sel() { return m_sel[m_p]; }
     void armar();
     void colocar();
+    void irA(int p);
     void pagina_(int d);
     void mover(int d);
     void empezar(const Elem& e, bool reanuda);
@@ -381,6 +398,7 @@ private:
     void dibujaTarjeta(Lienzo& l, int i, float abre = 0); // abre 0..1: hasta llenar la pantalla
     static Arte arte(Op o) { return o == Miniatura ? Arte::Miniatura : o == Caratula ? Arte::Caratula : Arte::Fondo; }
     static bool esArte(Op o) { return o == Miniatura || o == Caratula || o == Fondo; }
+    void dibujaColeccion(Lienzo& l, const Elem& e, R r, float rad, float a);
     void dibujaOpciones(Lienzo& l, const Ficha3& t, C txt, float activa);
     void dibujaArriba(Lienzo& l);
     float capsulaUsuario(Lienzo& l, float a, float sube, float pista, bool cristal = true); // devuelve su ancho
@@ -405,11 +423,10 @@ std::string recorta(Lienzo& l, const std::string& s, Fuente f, float w);
 // Las notas de una versión (Markdown de GitHub) en filas: los títulos, como grupo; lo demás, en párrafos.
 std::vector<Fila> filasNotas(const std::string& md);
 
-// Un paisaje suave de ondas para lo que no tiene arte propio (RGBA, w*h*4).
-// Dos luces suaves arriba, una con el tono y otra casi neutra, que caen a negro: el fondo de Sistema y homebrew.
+// Dos luces suaves arriba, una con el tono y otra casi neutra, que caen a negro: el fondo de Sistema, homebrew y los juegos sin fondo propio (RGBA, w*h*4).
 // (pantalla: el fondo entero, que lleva un velo encima y necesita más luz)
 std::vector<std::uint8_t> luces(int w, int h, float tono, float sat, bool pantalla = false);
+inline constexpr float kTonoNoua = 0, kSatNoua = 0; // las luces de la pantalla de bloqueo: en grises
 void tonoDeApp(const C* suyo, std::uint64_t id, float& tono, float& sat); // suyo: el color de su icono, o nullptr si no tiene
-std::vector<std::uint8_t> paisajeSuave(int w, int h, std::uint32_t oscuro, std::uint32_t medio, std::uint32_t claro, int semilla);
 
 } // namespace noua

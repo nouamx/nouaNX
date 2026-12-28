@@ -24,19 +24,20 @@ Hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1.
 - Tiempo de juego.
 - Pantalla de bloqueo con tu foto, el juego en pausa o el color del tema.
 - Botón − personalizable: abre el juego, homebrew o app del sistema que tú elijas.
-- Fondo de pantalla de nouaNX incluido, y puedes poner el tuyo desde el Álbum o la carpeta `wallpapers`.
+- De fondo, la imagen de cada juego, o una foto tuya desde el Álbum o la carpeta `wallpapers`.
 - Panel rápido personalizable: brillo, volumen, Wi-Fi, modo avión, Bluetooth, tema, reiniciar o entrar a hekate.
   Cada opción puede ir como botón, como acceso o quedar oculta, en el orden que quieras.
-- Ajustes en grande, con las secciones a la izquierda: Apariencia, Panel rápido, Juegos y homebrew, Internet y
-  Bluetooth, Pantalla y sonido, Controles, Energía, Usuarios y Acerca de la consola.
+- Ajustes en grande, con las secciones a la izquierda: Apariencia, Pestañas y juegos, Pantalla de bloqueo,
+  Botones y accesos, Sonido y música, Internet y Bluetooth, Pantalla y energía, Controles, Fecha y hora, Usuarios,
+  Actualizaciones y Acerca de.
 - Temas claro, oscuro, automático, adaptativo al juego y personalizado.
 - Homebrew dentro de un juego (con toda la memoria) o sobre el Álbum.
 - Dos paquetes de sonidos (puedes agregar más manualmente).
 - Se actualiza desde la consola: busca una versión nueva en el primer desbloqueo del día y cada vez que abres el panel rápido.
-  Un camino en azul (la cápsula de la batería, Acerca de la consola, Actualizaciones) te lleva hasta ella, y el
+  Un camino en azul (la cápsula de la batería, Actualizaciones) te lleva hasta ella, y el
   panel rápido muestra cómo va la descarga.
 - La luz del botón HOME avisa de las actualizaciones, también en la Switch Lite: parpadea si hay una nueva, respira
-  mientras se descarga y queda fija cuando está lista. Se activa o desactiva en Ajustes > Apariencia.
+  mientras se descarga y queda fija cuando está lista. Se activa o desactiva en Ajustes > Botones y accesos.
 
 ## Instalar
 
@@ -46,7 +47,7 @@ Hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1.
 4. Copia las carpetas `atmosphere` y `switch` del zip a la raíz de la tarjeta y acepta reemplazar.
 5. Enciende la consola.
 
-Para volver al menú de Nintendo: Ajustes > Acerca de la consola > Desactivar nouaNX. Si la pantalla queda negra, borra
+Para volver al menú de Nintendo: Ajustes > Acerca de > Desactivar nouaNX. Si la pantalla queda negra, borra
 `atmosphere/contents/0100000000001000` de la tarjeta. Más detalles en [LEEME.txt](LEEME.txt).
 
 ## Sugerencias y errores

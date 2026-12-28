@@ -21,7 +21,7 @@ public:
     void launchNetConnect();
     // Frontend: with a host title (an installed game) and hbloader unpacked,
     // homebrew runs in application mode; otherwise over the Album (applet).
-    bool launchSphaira(uint64_t hostTitleId = 0, AccountUid uid = {});
+
     // Frontend: makes sdmc:/hbmenu.nro the noua-nx Loader (keeping the old one
     // as hbmenu.nro.noua-original). Call when the menu starts.
     static bool installLoader(); // false if the Loader file is missing or the copy failed
@@ -39,9 +39,9 @@ public:
                    bool applicationOnly = false);
     enum class NroMode { Default, Application, Applet };
     bool launchNro(const std::string& path, uint64_t hostTitleId, AccountUid uid, NroMode mode);
-    Result createMii();
-    enum class FriendScreen { AddFriend, Requests };
-    Result openFriendScreen(FriendScreen screen, AccountUid uid);
+
+
+
     // Homebrew build: these block until the applet closes and return its result.
     void launchUserPage(AccountUid uid);
     void launchUserCreator();
@@ -63,7 +63,7 @@ public:
     bool resumeApplication();
     void terminateApplication();
 
-    void checkRunningApplication();
+
 
     bool     isAppRunning()  const;
     bool     appHasForeground() const;

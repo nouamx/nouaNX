@@ -38,22 +38,17 @@ enum class SystemMessage : uint32_t {
     LaunchUserPage        = 14,
     LaunchControllerRemapping = 15,
     LaunchUserCreator     = 16,
-    LaunchFriendsScreen   = 18, // noua-nx: a friends applet screen (FriendsArgs)
     LaunchHomebrewApp     = 19, // noua-nx: hbloader as an application (HomebrewAppArgs)
 
     EnterSleep            = 20,
     Shutdown              = 21,
     Reboot                = 22,
-    RequestForeground     = 23,
     RebootToPayload       = 24, // noua-nx: a reboot through am, which Atmosphère sends to its payload
 
     LaunchHomebrewApplet  = 25,
-    RestartMenuForDisplay = 26,
     InstallUpdate         = 27, // noua-nx: put the downloaded update in place while the menu is closed, and open it again
 
-    GetAppList            = 30,
     GetSystemStatus       = 31,
-    IsApplicationValid    = 32,
     SetManualDateTime     = 33,
     SetInternetTimeSync   = 34,
     ApplyIdlePolicy       = 35, // noua-nx: the sleep plan changed in settings; am only reads it when told
@@ -87,14 +82,6 @@ struct UserArgs {
     uint8_t user_uid[16];
 };
 static_assert(sizeof(UserArgs) == 16);
-
-// noua-nx: LaunchFriendsScreen. `screen` is a libnx FriendsLaArgType.
-struct FriendsArgs {
-    uint8_t user_uid[16];
-    uint32_t screen;
-    uint32_t reserved;
-};
-static_assert(sizeof(FriendsArgs) == 24);
 
 // noua-nx: LaunchHomebrewApp. The daemon serves sdmc:/switch/noua-nx/bin/hbl
 // (Atmosphere's hbloader, unpacked) as `host_title_id`'s code and launches

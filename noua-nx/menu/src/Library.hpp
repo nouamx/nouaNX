@@ -68,16 +68,8 @@ inline Game forLookup(Game g) {
 std::vector<Game> listGames();
 // When each was last used, games and homebrew alike (the daemon's log): the Games page sorts them together.
 void loadLastPlayed(std::vector<Game>& games, std::vector<Game>& apps);
-// The .nro apps in sdmc:/switch (and one folder below), Sphaira, Discord
-// (SwitchCord) and the Homebrew Manager first.
+// The .nro apps in sdmc:/switch (and one folder below).
 void loadHomebrewPlaytime(std::vector<Game>& apps);
-// What HOME's daemon counted for software (by title id): seconds, launches and last played, for
-// the ones the console's own log leaves out (NRO forwarders).
-struct LoggedPlay {
-    std::uint64_t seconds = 0, last = 0;
-    std::uint32_t launches = 0;
-};
-std::map<std::uint64_t, LoggedPlay> loggedTitlePlay();
 std::vector<Game> listHomebrew();
 std::vector<std::uint8_t> gameIcon(const Game& game); // JPEG
 // Quick checks (no names or icons read): the .nro files' paths, and how many
@@ -112,7 +104,7 @@ inline std::uint64_t nroId(const std::string& path) {
 }
 
 // Saves `url` to `path` (made through a .part file); false if it didn't arrive.
-bool download(const std::string& url, const std::string& path);
+
 
 // Pictures, from the SD card cache (sdmc:/config/noua-nx/imagenes) or downloaded:
 // the card's box art (SteamGridDB 600x900 with a key, else GameTDB's box cover
@@ -127,7 +119,7 @@ std::vector<std::uint8_t> backgroundArt(const Game& game, const std::string& key
 // yours: a picture of the user's own, not art: much bigger ones are let through.
 unsigned char* decodePicture(const unsigned char* data, int size, int& w, int& h, bool yours = false);
 // The HTTP status SteamGridDB answers this key with (200: it works; 401: refused; 0: no answer).
-long steamGridDbCheck(const std::string& key);
+
 // The console's clock: automatic (from the internet), or set by hand (HOME only).
 bool autoClock();
 // The play time and launches of every game: this profile's, or with `everyone` the whole console's (its
@@ -148,7 +140,7 @@ void forgetArt(std::uint64_t id); // the next ask downloads them again
 std::string shownPath(std::uint64_t id, const std::string& what);
 // A game's cover as a very small picture (a few KB): read for every card at
 // once when HOME starts, so no card shows its name instead of its cover.
-inline std::string thumbPath(std::uint64_t id) { return shownPath(id, "t"); }
+
 bool readShown(const std::string& path, std::vector<std::uint8_t>& rgba, int& w, int& h, ArtKind& kind);
 void writeShown(const std::string& path, const std::vector<std::uint8_t>& rgba, int w, int h, ArtKind kind);
 void forgetShown(std::uint64_t id); // its picture changed (chosen, downloaded again, a full card)
@@ -181,7 +173,7 @@ bool chooseCoverArt(const Game& game, const TitleChoice* choice, bool* tooBig = 
 std::vector<TitleChoice> thumbChoices(const Game& game, const std::string& key, size_t max = 14);
 bool chooseThumbArt(const Game& game, const TitleChoice* choice);
 std::vector<std::uint8_t> thumbArt(const Game& game); // la elegida; sin ella, la carátula elegida; vacío = su icono
-bool ownThumb(const Game& game); // ¿se eligió a mano su miniatura o su carátula?
+
 // + > Background picture: SteamGridDB's heroes to choose; the one chosen is kept (.bgme).
 std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, size_t max = 11,
                                      const std::string& query = {});
@@ -194,7 +186,7 @@ std::vector<std::uint8_t> scaledDown(const std::uint8_t* rgba, int& w, int& h, i
 // SteamGridDB swaps a picture taken down (DMCA) for a flat notice: one mostly
 // of a single colour. Those are passed over for the next picture it has.
 bool removedNotice(const std::uint8_t* rgba, int w, int h);
-void forgetPicture(std::uint64_t id, bool background); // that one comes again
+
 bool keptBack(std::uint64_t id, const char* ext);      // the one put aside by forgetArt, back in the cache
 
 

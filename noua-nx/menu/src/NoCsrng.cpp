@@ -1,6 +1,6 @@
 // Atmosphère allows three csrng sessions in the whole system, and libnx's curl
-// keeps one open for as long as it's loaded. HOME holding one (and the Discord
-// overlay another) left too few for the rest of the console. These stand in for
+// keeps one open for as long as it's loaded. HOME holding one
+// left too few for the rest of the console. These stand in for
 // libnx's csrng: the kernel's entropy (randomGet) needs no session.
 #include <switch.h>
 

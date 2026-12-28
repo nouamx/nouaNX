@@ -42,9 +42,9 @@ public:
 private:
     enum Que { Icono, Alta, Paisaje, Datos };
     struct Pedido { bib::Game g; Que que; bool propia; std::uint32_t gen; std::string accion; bool red = false; };
-    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px, luz; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
+    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
     struct Imagen { std::unique_ptr<nxui::Texture> t; bool pedida = false, parcial = false; std::uint32_t gen = 0; float usada = 0, reintenta = 0; int fallos = 0; };
-    struct Artes { Imagen i[3]; std::unique_ptr<nxui::Texture> luz; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
+    struct Artes { Imagen i[3]; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
     struct Listas { std::vector<bib::Game> juegos, apps; std::uint64_t hash = 0; bool ok = false; };
     struct UsuarioPx { bib::User u; std::vector<std::uint8_t> px; int w = 0, h = 0; };
     struct Eleccion { // ‹ › en Carátula o Fondo
@@ -63,8 +63,6 @@ private:
     Tex alta(const Elem& e) override;
     Tex soloAlta(const Elem& e) override;
     Tex paisaje(const Elem& e) override;
-    Tex mural(const Elem& e) override;         // homebrew: su luz de color, detrás del icono
-    std::map<std::uint64_t, bool> m_sinMural;  // homebrew con su miniatura elegida a mano: sin luz
     bool colores(const noua::Elem& e, noua::C out[2]) override;
     Ficha ficha(const Elem& e) override;
     Estado estado() override;
@@ -88,6 +86,19 @@ private:
     void fijar(const Elem& e) override;
     void mostrarEnJuegos(const Elem& e) override;
     void ocultar(const Elem& e) override;
+    const std::vector<Elem>& deColeccion(const Elem& e) override;
+    void abrirColeccion(const Elem* e) override;
+    void opcionesColeccion(const Elem* e) override;
+    void colecciones(const Elem& e) override;
+    std::set<std::string>* coleccion(const std::string& nombre); // nullptr: ya no está
+    void nuevaColeccion(const std::string& k);  // k: lo primero que lleva; vacío: se elige después
+    void opcionesColeccion(const std::string& nombre);
+    void ajColeccion(const std::string& nombre); // qué juegos lleva
+    std::map<std::uint64_t, std::vector<Elem>> m_dentro; // los primeros de cada una
+    void ponPestanas(bool alPrincipal = false);
+    void moverPestana(int p, int a);
+    int m_pestMueve = -1;                       // la que se está moviendo
+    void verPestana(int p);                     // la muestra o la quita
     void desbloqueada() override;
     void borrar(const Elem& e) override;
     void finOpciones(const Elem& e) override;
@@ -134,7 +145,7 @@ private:
     void ajEnergia();
     void ajCaratulas();
     void ajActualizar();
-    void ajAcerca(bool entra = true); // entra: viene de afuera (busca actualización); false: regresa de un subpanel o se refresca
+    void ajAcerca();
     void reiniciar();
     void pedirClave();
     void ponerTema();
@@ -205,6 +216,8 @@ private:
     void medir();
     void ajRapido();
     void ajJuegos();
+    void ajBotones();
+    void ajOcultos();
     void moverRapida(const std::string& k, const std::string& a);
     std::vector<std::string> ordenRapido() const;
     Fila filaRapida(const std::string& k);
@@ -222,7 +235,9 @@ private:
     Tex foto() override { return m_foto.get(); }
     void verFondo();                           // pasa lo elegido a la pantalla y pide la foto si hace falta
     void usarFoto(bool inicio);
-    void fondoNoua(bool primera);
+    void quitarFondoViejo();
+    Tex lucesNoua() override;
+    std::unique_ptr<nxui::Texture> m_luces;
     void ponerFoto(const std::string& ruta, bool inicio);
     void ajFotos(bool inicio);
     void pasoFotos();
@@ -235,7 +250,6 @@ private:
     bool m_fotosListas = false;                // (m_mu)
     std::atomic<bool> m_fotosCorta{false};
     std::future<void> m_fotosJob;
-    void ajInicio();
     void ajMenos();
     void ajMenosDe(int pagina);
     const bib::Game* elegidoMenos() const;
@@ -301,7 +315,7 @@ private:
     std::atomic<bool> m_otaCorta{false};
     bool m_otaCallada = false;
     bool m_acercaRapido = false;  // Acerca se abrió desde el panel rápido: B vuelve ahí, no a Ajustes
-    std::string m_actRapido;      // Actualizaciones, igual: la opción del panel rápido de donde se vino; vacío, de Acerca
+    std::string m_actRapido;      // Actualizaciones, igual: la opción del panel rápido de donde se vino; vacío, de Ajustes
     void abrirRapido(const std::string& en) { // y queda elegida la opción de donde se salió
         refrescaRapido();
         auto r = panelRapido();

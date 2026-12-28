@@ -1,5 +1,39 @@
-nouaNX 1.8.77
+nouaNX 1.8.84
 Pantalla de inicio propia para Nintendo Switch (hecha para sistema 23.0.1 y Atmosphere 1.12.1).
+
+NOVEDADES DE 1.8.84
+- El fondo Luces de noua de la pantalla de bloqueo ahora es en escala de grises.
+
+NOVEDADES DE 1.8.83
+- Se quitó el wallpaper de puntos que traía nouaNX. La primera vez que arranca, el fondo es la imagen de cada juego.
+- Si todavía lo usabas, se quita solo y el fondo vuelve a ser la imagen de cada juego. Tus propias fotos no se tocan.
+- Fondo nuevo para la pantalla de bloqueo: Luces de noua, con el logo abajo. Es el que viene elegido la primera vez.
+- Se cambia en Ajustes > Pantalla de bloqueo > Fondo.
+
+NOVEDADES DE 1.8.82
+- Los juegos sin fondo propio usan el mismo diseño que Homebrew y Sistema: luces suaves con el color de su icono.
+
+NOVEDADES DE 1.8.81
+- La lista de Ajustes se recorre, con el dedo o con ↑ ↓, y sus menús van más separados.
+
+NOVEDADES DE 1.8.80
+- Ajustes reorganizado en tres grupos: Menú de inicio, Consola y Sistema. Cada opción está en un solo lugar.
+- Actualizaciones, Fecha y hora y Pantalla de bloqueo ahora salen en la lista principal de Ajustes.
+- Las pestañas se pueden reordenar en Ajustes > Pestañas y juegos: A toma una, ↑ ↓ la mueven y A la deja. ← → la muestra o la oculta.
+- La pestaña principal puede ir en cualquier lugar de la barra.
+
+NOVEDADES DE 1.8.79
+- La barra de pestañas muestra dos a la vez y las demás se recorren, con ZL y ZR o deslizando el dedo.
+- En Ajustes > Apariencia > Pantalla de inicio eliges qué pestañas se ven (mínimo dos) y cuál es la principal: con ella empieza el menú y a ella vuelve HOME.
+- Pestaña nueva: Colecciones. Junta los juegos y homebrew que quieras; uno puede estar en varias y sigue saliendo en Juegos.
+- Una colección también muestra los juegos ocultos que le agregues.
+- Los iconos de homebrew ocupan toda su miniatura.
+- Se quitó código y archivos que ya no se usaban.
+
+NOVEDADES DE 1.8.78
+- Puedes ocultar juegos sin borrarlos: en las opciones del juego (+), apaga "Mostrar en Juegos".
+- Los ocultos están en Ajustes > Juegos y homebrew > Juegos ocultos. Desde ahí los abres o los vuelves a mostrar.
+- Un juego oculto también se puede elegir para el botón −.
 
 NOVEDADES DE 1.8.77
 - Icono nuevo para Editor de Mii.
@@ -432,7 +466,7 @@ SI ALGO FALLA
 - Los registros para revisar un fallo están en config/noua-nx.
 
 ACTUALIZAR
-En la consola: Ajustes > Acerca de la consola > Actualizaciones > Buscar actualización. Se descarga la versión más
+En la consola: Ajustes > Actualizaciones > Buscar actualización. Se descarga la versión más
 nueva publicada en GitHub. Si la versión nueva no arranca, después de tres encendidos vuelve sola la anterior.
 
 BOTONES

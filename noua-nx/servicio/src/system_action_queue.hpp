@@ -18,8 +18,6 @@ enum class SystemActionType : std::uint32_t {
     OpenNetConnect,
     OpenUserPage,
     OpenUserCreator,
-    OpenFriendsScreen, // titleId carries the FriendsLaArgType
-    RestartMenuForDisplay,
     InstallUpdate,
     LaunchHomebrewApplet,
     LaunchHomebrewApp, // titleId = host application

@@ -21,7 +21,7 @@ constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 // user left it: end the process (closes the game it borrowed) instead of opening
 // Sphaira again forever. noua-nx deletes this before every launch.
 constexpr const char* kChained = "sdmc:/config/noua-nx/hbl_chained.txt";
-// The .nro running now (the daemon's Discord status shows it, not the game it borrowed).
+// The .nro running now (not the game it borrowed).
 constexpr const char* kRunning = "sdmc:/config/noua-nx/hbl_now.txt";
 
 bool exists(const std::string& path) {

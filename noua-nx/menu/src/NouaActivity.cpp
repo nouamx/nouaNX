@@ -145,28 +145,6 @@ std::string tamano(std::uint64_t b) {
     else std::snprintf(t, sizeof t, mb >= 10 ? "%.0f MB" : "%.1f MB", mb);
     return t;
 }
-// El color que manda en un icono, en tres tonos (para el paisaje de lo que no tiene fondo).
-void tonos(const std::vector<std::uint8_t>& px, std::uint32_t t[3]) {
-    double r = 0, g = 0, b = 0, n = 0;
-    for (std::size_t i = 0; i + 3 < px.size(); i += 4 * 37) {
-        const double mx = std::max({px[i], px[i + 1], px[i + 2]}), mn = std::min({px[i], px[i + 1], px[i + 2]});
-        const double p = (.08 + (mx - mn) / 255.) * (px[i + 3] / 255.); // pesan más los colores vivos
-        r += px[i] * p; g += px[i + 1] * p; b += px[i + 2] * p; n += p;
-    }
-    if (n < 1e-6) { r = 70; g = 90; b = 140; n = 1; }
-    const float c[3] = {static_cast<float>(r / n) / 255.f, static_cast<float>(g / n) / 255.f, static_cast<float>(b / n) / 255.f};
-    const float l = std::max(.02f, .3f * c[0] + .59f * c[1] + .11f * c[2]), meta[3] = {.11f, .34f, .66f};
-    for (int k = 0; k < 3; ++k) {
-        std::uint32_t v = 0;
-        for (int i = 0; i < 3; ++i) {
-            float x = c[i] * meta[k] / l;
-            if (k == 2) x = x * .8f + .14f;
-            v = v << 8 | static_cast<std::uint32_t>(std::clamp(x, 0.f, 1.f) * 255.f);
-        }
-        t[k] = v;
-    }
-}
-
 class Pintor final : public nxui::Widget {
 public:
     explicit Pintor(std::function<void(nxui::Renderer&)> f) : m_f(std::move(f)) { setRect({0.f, 0.f, 1280.f, 720.f}); }
@@ -178,7 +156,7 @@ private:
 
 constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 struct Sis { const char* accion; const char* nombre; const char* sub; float tono, sat; };
-constexpr int kLuz = 160; // la luz de una tarjeta: es un degradado, no necesita más
+
 constexpr Sis kSis[] = {
     {"album", "Álbum", "Capturas y videos", .57f, .58f},
     {"ajustes", "Ajustes", "Configuración de la consola", .61f, .2f},
@@ -289,12 +267,12 @@ bool NouaActivity::onCreate() {
     if (!bib::g_minimo) noua::carpetas::preparar(); // todo lo tuyo, en sdmc:/noua_nx (y lo de antes se muda ahí)
     m_aj.soloLectura = bib::g_minimo;
     if (!bib::g_minimo) {
-        const bool primera = !m_aj.cargar();
+        m_aj.cargar();
         if (const std::string f = noua::carpetas::rutaNueva(m_aj.foto); f != m_aj.foto) { m_aj.foto = f; m_aj.guardar(); }
         m_pruebas = std::filesystem::exists(std::string(bib::kAssets) + "pruebas.txt", ec);
         ponerIdioma();
         noua::carpetas::guia(noua::idioma::codigo());
-        fondoNoua(primera);
+        quitarFondoViejo();
     } else ponerIdioma(); // modo mínimo: el de la consola
     marca("ajustes");
     m_24 = m_aj.reloj24;
@@ -303,7 +281,7 @@ bool NouaActivity::onCreate() {
     m_ui.ampm = m_aj.ampm;
     m_ui.tocaDesbloquea = m_aj.tocarDesbloquea;
     m_ui.verticales = m_aj.vistaInicio == 1;
-    m_ui.ponHomebrew(m_aj.verHomebrew);
+    ponPestanas(true);
     m_ui.verTiempo = m_aj.verTiempo;
 
     if (!bib::g_safeStart && R_SUCCEEDED(plInitialize(PlServiceType_User)))
@@ -347,6 +325,11 @@ bool NouaActivity::onCreate() {
     if (!m_arranque) { // de vuelta de un juego: en su tarjeta
         const std::uint64_t ab = abierto();
         m_volverA = ab ? ab : std::strtoull(m_aj.ultimo.c_str(), nullptr, 16);
+        if (m_volverA && !m_aj.enColeccion.empty() && coleccion(m_aj.enColeccion) && !m_aj.sinPestana.contains(noua::kColecciones)) { // se abrió desde una colección
+            m_ui.coleccion = m_aj.enColeccion;
+            publicar();
+            m_ui.elegir(m_volverA, noua::kColecciones);
+        }
         if (m_volverA) ab ? m_ui.volverDeJuego(m_volverA) : m_ui.elegir(m_volverA);
     }
     const long long ahora = static_cast<long long>(std::time(nullptr));
@@ -442,11 +425,6 @@ void NouaActivity::obrero(int i) {
         l.parcial = red.local && red.pidio;
         l.fallo = p.red && red.fallo;
         if (l.que == Icono && l.px.size() >= static_cast<std::size_t>(l.w) * l.h * 4 && l.w > 0) l.hayColor = coloresDe(l.px.data(), l.w, l.h, l.color);
-        if (l.que == Icono && p.g.homebrew) {
-            float tono, sat;
-            noua::tonoDeApp(l.hayColor ? l.color : nullptr, l.id, tono, sat);
-            l.luz = noua::luces(kLuz, kLuz, tono, sat);
-        }
         std::lock_guard<std::mutex> lk(m_mu);
         if (m_fin) break;
         if (l.parcial) { // se muestra lo que haya y se manda a buscar
@@ -547,19 +525,11 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
     }
     if (!nada) noHubo();
     l.px.clear();
-    if (p.g.homebrew) { // la misma luz que su tarjeta
-        const bool hay = icono(288) && coloresDe(l.px.data(), l.w, l.h, l.color);
-        float tono, sat;
-        noua::tonoDeApp(hay ? l.color : nullptr, p.g.id, tono, sat);
-        l.w = 640; l.h = 360;
-        l.px = noua::luces(l.w, l.h, tono, sat, true);
-        return;
-    }
-    std::uint32_t t[3];
-    icono(128);
-    tonos(l.px, t);
+    const bool hay = icono(288) && coloresDe(l.px.data(), l.w, l.h, l.color); // una luz con el color de su icono
+    float tono, sat;
+    noua::tonoDeApp(hay ? l.color : nullptr, p.g.id, tono, sat);
     l.w = 640; l.h = 360;
-    l.px = paisajeSuave(l.w, l.h, t[0], t[1], t[2], static_cast<int>(p.g.id % 17));
+    l.px = noua::luces(l.w, l.h, tono, sat, true);
 }
 
 void NouaActivity::estadoHilo() {
@@ -654,20 +624,13 @@ Tex NouaActivity::soloAlta(const Elem& e) {
     return im.t.get();
 }
 Tex NouaActivity::paisaje(const Elem& e) {
+    if (e.tipo == Tipo::Coleccion) { const auto& v = deColeccion(e); return v.empty() ? nullptr : paisaje(v[0]); } // la de su primer juego
     const auto& im = pedir(e, Paisaje);
     if (m_el.id == e.id && m_el.cual == Arte::Fondo && m_el.vista) return m_el.vista.get();
     return im.t.get();
 }
-Tex NouaActivity::mural(const Elem& e) { // en Sistema, la imagen ya es su luz; el homebrew la recibe junto con su icono
-    if (e.tipo != noua::Tipo::Homebrew) return nullptr;
-    const auto a = m_arte.find(e.id);
-    if (a == m_arte.end() || !a->second.luz) return nullptr;
-    auto [i, nuevo] = m_sinMural.try_emplace(e.id, false);
-    if (nuevo)
-        if (const bib::Game* g = juego(e.id)) i->second = g->fullCard || bib::ownThumb(*g);
-    return i->second ? nullptr : a->second.luz.get();
-}
 bool NouaActivity::colores(const Elem& e, C out[2]) {
+    if (e.tipo == Tipo::Coleccion) { const auto& v = deColeccion(e); return !v.empty() && colores(v[0], out); }
     const auto i = m_arte.find(e.id);
     if (i == m_arte.end() || !i->second.hayColor) return false;
     out[0] = i->second.color[0]; out[1] = i->second.color[1];
@@ -695,7 +658,6 @@ Estado NouaActivity::estado() {
 
 void NouaActivity::soltar(std::unique_ptr<nxui::Texture> t) { if (t) m_adios.emplace_back(m_t + 3.f, std::move(t)); }
 void NouaActivity::olvidar(std::uint64_t id, Que q) {
-    m_sinMural.erase(id); // quizá se eligió o se quitó su miniatura
     Imagen& im = m_arte[id].i[q];
     soltar(std::move(im.t));
     im.pedida = im.parcial = false;
@@ -724,10 +686,6 @@ void NouaActivity::recibir() {
         if (l.fallo) { // el servidor no contestó: se queda lo que hay y se intenta después
             im.reintenta = m_t + 65.f;
             if (im.t || l.px.empty()) continue;
-        }
-        if (!l.luz.empty()) {
-            auto z = std::make_unique<nxui::Texture>();
-            if (z->loadFromPixels(app().gpu(), app().renderer(), l.luz.data(), kLuz, kLuz)) { soltar(std::move(m_arte[l.id].luz)); m_arte[l.id].luz = std::move(z); }
         }
         if (l.que == Icono && !l.px.empty()) { Artes& a = m_arte[l.id]; a.hayColor = l.hayColor; a.color[0] = l.color[0]; a.color[1] = l.color[1]; }
         auto t = std::make_unique<nxui::Texture>();
@@ -760,14 +718,22 @@ void NouaActivity::limpiar() { // se quedan las que se usaron hace poco
 
 // ---------------------------------------------------------------- listas
 
+namespace { std::uint64_t idColeccion(const std::string& nombre) { return 0xFD00000000000000ULL | (std::hash<std::string>{}(nombre) & 0x0000FFFFFFFFFFFFULL); } }
+
 void NouaActivity::publicar() {
-    auto poner = [this](std::vector<Elem>& r, Game& g, Tipo t, bool enJuegos) {
+    auto poner = [this](std::vector<Elem>& r, Game& g, Tipo t, bool enJuegos, bool siempre = false) {
         const std::string k = llave(g);
         const bool oculto = m_aj.ocultos.count(k) > 0;
-        if (oculto && t != Tipo::Homebrew) return;
-        if (oculto && !enJuegos) { // el abierto y el que tiene sus opciones en pantalla no se quitan
-            ++m_ui.ocultos;
-            if (!m_ui.verOcultos && abierto() != g.id && !(m_ui.enOpciones() && m_ui.elegida() == g.id)) return;
+        if (!siempre) {
+            const auto seQueda = [&] { return abierto() == g.id || (m_ui.enOpciones() && m_ui.elegida() == g.id); };
+            if (oculto && t == Tipo::Juego) {
+                ++m_ui.juegosOcultos;
+                if (!seQueda()) return;
+            }
+            if (oculto && !enJuegos && t == Tipo::Homebrew) { // el abierto y el que tiene sus opciones en pantalla no se quitan
+                ++m_ui.ocultos;
+                if (!m_ui.verOcultos && !seQueda()) return;
+            }
         }
         const auto n = m_aj.nombres.find(k);
         if (n != m_aj.nombres.end() && g.original.empty() && n->second != g.name) { g.original = g.name; g.name = n->second; }
@@ -786,8 +752,8 @@ void NouaActivity::publicar() {
         r.push_back(std::move(e));
     };
     std::stable_sort(m_juegos.begin(), m_juegos.end(), [](const Game& a, const Game& b) { return a.lastPlayed != b.lastPlayed ? a.lastPlayed > b.lastPlayed : a.order < b.order; });
-    m_ui.ocultos = 0;
-    std::vector<Elem> j, h, s;
+    m_ui.ocultos = m_ui.juegosOcultos = 0;
+    std::vector<Elem> j, h, s, c;
     for (Game& g : m_juegos) poner(j, g, Tipo::Juego, true);
     for (Game& g : m_apps) {
         poner(h, g, Tipo::Homebrew, false);
@@ -801,9 +767,36 @@ void NouaActivity::publicar() {
     };
     ordena(j, m_aj.alfabetico);
     ordena(h, m_aj.alfabeticoHb);
+    m_dentro.clear();
+    if (!coleccion(m_ui.coleccion)) m_ui.coleccion.clear();
+    for (const auto& [nombre, lleva] : m_aj.colecciones) { // también lo que está oculto en su pestaña
+        std::vector<Elem> v;
+        for (Game& g : m_juegos) if (lleva.contains(llave(g))) poner(v, g, Tipo::Juego, true, true);
+        for (Game& g : m_apps) if (lleva.contains(llave(g))) poner(v, g, Tipo::Homebrew, true, true);
+        ordena(v, m_aj.alfabetico);
+        if (nombre == m_ui.coleccion) { c = std::move(v); break; }
+        if (!m_ui.coleccion.empty()) continue;
+        Elem e;
+        e.id = idColeccion(nombre);
+        e.nombre = nombre;
+        e.sub = v.empty() ? "Vacía" : v.size() == 1 ? "1 juego" : std::to_string(v.size()) + " juegos";
+        e.tipo = Tipo::Coleccion;
+        if (v.size() > 4) v.resize(4);
+        m_dentro[e.id] = std::move(v);
+        c.push_back(std::move(e));
+    }
+    if (m_ui.coleccion.empty()) {
+        Elem e;
+        e.id = idColeccion("");
+        e.nombre = "Nueva colección";
+        e.sub = "Junta los juegos que quieras";
+        e.accion = "nueva";
+        e.tipo = Tipo::Coleccion;
+        c.push_back(std::move(e));
+    }
     std::stable_partition(h.begin(), h.end(), [q = m_ui.enOpciones() ? m_ui.elegida() : 0](const Elem& e) { return !e.oculto || e.id == q; }); // los ocultos, al final
     if (!m_ui.ocultos) m_ui.verOcultos = false;
-    m_ui.listas(std::move(j), std::move(h), std::move(s));
+    m_ui.listas(std::move(j), std::move(h), std::move(s), std::move(c));
     app().requestRedraw();
 }
 void NouaActivity::pedirListas(bool todo) {
@@ -958,6 +951,7 @@ bool NouaActivity::lanzar(const Elem& e) {
         return true;
     }
     m_aj.ultimo = idText(g.id);
+    m_aj.enColeccion = m_ui.enPagina() == noua::kColecciones ? m_ui.coleccion : "";
     if (!g.path.empty()) { abrirNro(g.path, false); return true; }
     usado(g.id);
     m_aj.hbRuta.clear();
@@ -988,7 +982,7 @@ std::string NouaActivity::nombreMenos() { // (en cada cuadro: sin buscar en las 
     return n != m_aj.nombres.end() ? n->second : m_aj.menosNombre;
 }
 void NouaActivity::menos() {
-    if (m_ui.enPagina() == 1) { // en Homebrew: ver los ocultos, o dejar de verlos
+    if (m_ui.enPagina() == noua::kHomebrew) { // en Homebrew: ver los ocultos, o dejar de verlos
         if (!m_ui.ocultos) { m_ui.aviso("No hay homebrew ocultos. Se ocultan desde sus opciones, con +"); return; }
         const bool ver = m_ui.verOcultos = !m_ui.verOcultos;
         if (ver) m_antesOcultos = m_ui.elegida();
@@ -1001,7 +995,7 @@ void NouaActivity::menos() {
     }
     if (m_aj.menos.empty()) return menuHomebrew();
     const Game* g = elegidoMenos();
-    if (!g) { m_ui.aviso("No encontré " + nombreMenos() + ". Elige otra cosa en Ajustes > Pantalla de inicio"); return; }
+    if (!g) { m_ui.aviso("No encontré " + nombreMenos() + ". Elige otra cosa en Ajustes > Botones y accesos"); return; }
     if (g->path == kHbmenu && abierto() && abierto() != g->id) { hbConJuego(g->path, g->name); return; } // como Sphaira
     Elem e;
     e.id = g->id;
@@ -1218,7 +1212,7 @@ void NouaActivity::refrescaRapido() {
 }
 void NouaActivity::oirVolumen(float dt) { // los botones de la consola lo mueven por su cuenta: la barra los sigue mientras se ve
     const std::string& t = m_ui.panelAbierto();
-    if ((t != "Panel rápido" && t != "Pantalla y sonido") || m_rapidoJob.valid()) { m_volEn = 0; return; }
+    if ((t != "Panel rápido" && t != "Sonido y música") || m_rapidoJob.valid()) { m_volEn = 0; return; }
     if ((m_volEn -= dt) > 0) return;
     m_volEn = .12f;
     if (R_FAILED(audctlInitialize())) return;
@@ -1269,7 +1263,7 @@ constexpr OpRapida kRapidas[] = {
     {"sonidos", "Sonidos del menú", "sonido", 0}, {"reiniciar", "Reiniciar", "reinicio", 0}, {"tema", "Tema", "tema", 0}, {"orden", "Orden de la pestaña", "orden", 0}, {"tarjetas", "Tipo de tarjetas", "tarjetas", 0}, {"homebrew", "Pestaña de homebrew", "pestanas", 0},
     {"bluetooth", "Bluetooth", "bluetooth", 0}, {"animaciones", "Animaciones", "animaciones", 0}, {"audifonos", "Audífonos Bluetooth", "audifonos", 0}, {"musica", "Música", "musica", 0},
     {"album", "Álbum", "photo", 0}, {"controles", "Controles", "pad", 0}, {"actualizaciones", "Actualizaciones", "actualizaciones", 0}, {"ajustes", "Ajustes", "gear", 0},
-    {"suspender", "Suspender", "suspender", 0}, {"desarrollador", "Modo desarrollador", "codigo", 0}, {"acerca", "Acerca de la consola", "acerca", 2}, {"apagar", "Apagar", "apagar", 2}};
+    {"suspender", "Suspender", "suspender", 0}, {"desarrollador", "Modo desarrollador", "codigo", 0}, {"acerca", "Acerca de", "acerca", 2}, {"apagar", "Apagar", "apagar", 2}};
 const OpRapida* opRapida(const std::string& k) {
     for (const auto& q : kRapidas)
         if (k == q.k) return &q;
@@ -1350,11 +1344,11 @@ Fila NouaActivity::filaRapida(const std::string& k) {
         f.queda = true;
         return f;
     }
-    if (k == "homebrew") return inter("Pestaña de homebrew", [this] { return m_aj.verHomebrew; }, [this] { m_aj.verHomebrew = !m_aj.verHomebrew; m_aj.guardar(); m_ui.ponHomebrew(m_aj.verHomebrew); });
+    if (k == "homebrew") return inter("Pestaña de homebrew", [this] { return !m_aj.sinPestana.contains(noua::kHomebrew); }, [this] { verPestana(noua::kHomebrew); });
     if (k == "ajustes") return accion("Ajustes", [this] { ajustes(); });
     if (k == "desarrollador") return inter("Modo desarrollador", [this] { return m_aj.desarrollador; }, [this] { ponerDesarrollador(!m_aj.desarrollador); });
     if (k == "suspender") return accion("Suspender", [this] { m_lanzador.enterSleep(); });
-    if (k == "acerca") return accion("Acerca de la consola", [this] { m_acercaRapido = true; ajAcerca(); });
+    if (k == "acerca") return accion("Acerca de", [this] { m_acercaRapido = true; ajAcerca(); });
     Fila f = accion("Apagar", [this] { energia(); });
     f.roja = true;
     return f;
@@ -1378,7 +1372,7 @@ void NouaActivity::limitarRapido() { // (de versiones anteriores podían quedar 
     if (cambio) m_aj.guardar();
 }
 
-// Arriba el brillo y el volumen; luego tus botones (hasta 4) y tus accesos (hasta 4), primero los que se encienden y apagan; Acerca de la consola y Apagar;
+// Arriba el brillo y el volumen; luego tus botones (hasta 4) y tus accesos (hasta 4), primero los que se encienden y apagan; Acerca de y Apagar;
 // y abajo de Apagar, las notificaciones: la canción que suena y cómo va la actualización.
 void NouaActivity::rapidoAbierto() { // cada vez que se abre, busca actualización sin avisar (la del día lleva su propia cuenta)
     if (m_ota != Ota::Nada || bib::g_minimo) return;
@@ -1625,18 +1619,21 @@ void NouaActivity::ajustes() {
     m_mueve.clear();
     m_cs = bib::readConsoleSettings();
     Filas f;
-    f.grupo("nouaNX"); // cómo se ve y cómo se usa el menú
+    f.grupo("Menú de inicio"); // cómo se ve y cómo se usa nouaNX
     f.accion("Apariencia", [this] { ajPantalla(); });
-    f.accion("Panel rápido", [this] { ajRapido(); });
-    f.accion("Juegos y homebrew", [this] { ajJuegos(); });
+    f.accion("Pestañas y juegos", [this] { ajJuegos(); });
+    f.accion("Pantalla de bloqueo", [this] { ajBloqueo(); });
+    f.accion("Botones y accesos", [this] { ajBotones(); });
+    f.accion("Sonido y música", [this] { ajSonido(); });
     f.grupo("Consola"); // lo de la Switch
     f.accion("Internet y Bluetooth", [this] { ajRed(); });
-    f.accion("Pantalla y sonido", [this] { ajSonido(); });
+    f.accion("Pantalla y energía", [this] { ajEnergia(); });
     f.accion("Controles", [this] { ajControles(); });
-    f.accion("Energía", [this] { ajEnergia(); });
-    f.grupo("General");
+    f.accion("Fecha y hora", [this] { ajFecha(); });
     f.accion("Usuarios", [this] { m_ui.abrirPanel("Usuarios", panelUsuarios(), true); });
-    f.accion("Acerca de la consola", [this] { m_acercaRapido = false; ajAcerca(); }); // también actualizaciones y fecha y hora
+    f.grupo("Sistema");
+    f.accion("Actualizaciones", [this] { m_actRapido.clear(); ajActualizar(); }).azul = camino();
+    f.accion("Acerca de", [this] { m_acercaRapido = false; ajAcerca(); });
     m_ui.abrirAjustes(std::move(f.r));
 }
 
@@ -1658,35 +1655,34 @@ void NouaActivity::verFondo() {
         return c;
     });
 }
-// El wallpaper de nouaNX pasa una vez a la carpeta wallpapers; si es la primera vez que arranca, también es el fondo.
-// Se copia a mano y se comprueba: si quedó vacío, o es el de la 1.8.18 (que no abría), se pone otra vez.
-void NouaActivity::fondoNoua(bool primera) {
+// Hasta la 1.8.82 nouaNX traía su propio wallpaper y lo copiaba a la carpeta wallpapers: se quita una vez, si sigue siendo ese.
+void NouaActivity::quitarFondoViejo() {
+    if (!m_aj.fondoNoua) return;
     namespace fs = std::filesystem;
     std::error_code ec;
-    const std::string de = std::string(bib::kAssets) + "wallpapers/noua.jpg", a = std::string(kWallpapers) + "/noua.jpg";
-    const auto tam = fs::file_size(de, ec);
-    if (ec || tam == 0) return;
-    const bool hay = fs::exists(a, ec);
-    const auto tiene = hay ? fs::file_size(a, ec) : 0;
-    const bool vieja = hay && (ec || tiene == 0 || tiene == 758967);
-    if (m_aj.fondoNoua && !vieja) return; // ya está, o el usuario lo borró o lo cambió
-    if (!hay || vieja) {
-        {
-            std::ifstream in(de, std::ios::binary);
-            std::ofstream out(a, std::ios::binary | std::ios::trunc);
-            out << in.rdbuf();
+    const std::string a = std::string(kWallpapers) + "/noua.jpg";
+    const auto tam = fs::file_size(a, ec);
+    if (!ec && (tam == 302625 || tam == 758967)) {
+        fs::remove(a, ec);
+        if (m_aj.foto == a) {
+            m_aj.foto.clear();
+            m_aj.fotoInicio = false;
+            if (m_aj.vistaBloqueo == static_cast<int>(noua::Bloqueo::Foto)) m_aj.vistaBloqueo = static_cast<int>(noua::Bloqueo::Luces);
+            fs::remove(bib::kFondo, ec);
         }
-        ec.clear();
-        if (fs::file_size(a, ec) != tam || ec) { fs::remove(a, ec); return; }
     }
-    m_aj.fondoNoua = true;
-    if (primera) {
-        m_aj.foto = a;
-        m_aj.fotoInicio = true;
-        m_aj.vistaBloqueo = static_cast<int>(noua::Bloqueo::Foto);
-        fs::remove(bib::kFondo, ec); // que no salga una foto de antes
-    }
+    ec.clear();
+    fs::remove_all(std::string(bib::kAssets) + "wallpapers", ec); // la copia que venía en el zip
+    m_aj.fondoNoua = false;
     m_aj.guardar();
+}
+Tex NouaActivity::lucesNoua() { // es un degradado: basta chico
+    if (!m_luces) {
+        const auto px = noua::luces(320, 180, noua::kTonoNoua, noua::kSatNoua, true);
+        auto t = std::make_unique<nxui::Texture>();
+        if (t->loadFromPixels(app().gpu(), app().renderer(), px.data(), 320, 180)) m_luces = std::move(t);
+    }
+    return m_luces.get();
 }
 void NouaActivity::usarFoto(bool inicio) { // ya hay una elegida: solo decir dónde va
     if (inicio) {
@@ -1788,7 +1784,7 @@ void NouaActivity::ajFotos(bool inicio) {
         q.foto = x.t.get();
         q.activa = x.ruta == m_aj.foto;
     }
-    m_ui.abrirPanel("Elegir foto", std::move(f.r), false, [this, inicio] { inicio ? ajInicio() : ajBloqueo(); });
+    m_ui.abrirPanel("Elegir foto", std::move(f.r), false, [this, inicio] { inicio ? ajPantalla() : ajBloqueo(); });
 }
 void NouaActivity::pasoFotos() { // en cada cuadro
     if (listo(m_fotoJob)) {
@@ -1835,39 +1831,232 @@ void NouaActivity::pasoFotos() { // en cada cuadro
     if (cambio) { ajFotos(m_fotosPara); app().requestRedraw(); }
 }
 
-void NouaActivity::ajInicio() {
-    Filas f;
-    f.grupo("Fondo de pantalla");
-    Fila& a = f.accion("Imagen de cada juego", [this] { m_aj.fotoInicio = false; m_aj.guardar(); verFondo(); ajInicio(); });
-    a.queda = true; a.activa = !m_aj.fotoInicio;
-    Fila& b = f.accion("Tu foto", [this] { if (m_aj.foto.empty()) return ajFotos(true); usarFoto(true); ajInicio(); });
-    b.queda = true; b.activa = m_aj.fotoInicio;
-    if (!m_aj.foto.empty()) f.accion("Cambiar foto", [this] { ajFotos(true); }).queda = true;
-    f.grupo("Vista");
-    for (int v = 0; v < 2; ++v) {
-        Fila& x = f.accion(v ? "Tarjetas verticales" : "Tarjetas horizontales", [this, v] {
-            m_aj.vistaInicio = v;
-            m_aj.guardar();
-            m_ui.ponVerticales(v == 1);
-            ajInicio();
-        }, v ? "Con su carátula, el nombre, el tiempo y el botón abajo" : "Una tarjeta grande y las demás cuadradas");
-        x.queda = true;
-        x.activa = m_aj.vistaInicio == v;
-    }
-    f.inter("Mostrar pestaña de homebrew", [this] { return m_aj.verHomebrew; }, [this] { m_aj.verHomebrew = !m_aj.verHomebrew; m_aj.guardar(); m_ui.ponHomebrew(m_aj.verHomebrew); });
-    f.inter("Mostrar el tiempo de juego", [this] { return m_aj.verTiempo; }, [this] { m_ui.verTiempo = m_aj.verTiempo = !m_aj.verTiempo; m_aj.guardar(); });
-    m_ui.abrirPanel("Pantalla de inicio", std::move(f.r), false, [this] { ajPantalla(); });
+static const char* const kNombrePestana[noua::kPaginas] = {"Juegos", "Homebrew", "Sistema", "Colecciones"};
+constexpr int kMinPestanas = 2; // siempre se ven dos o más
+void NouaActivity::ponPestanas(bool alPrincipal) {
+    std::vector<int> o; // cada una, una sola vez; las que falten, al final
+    for (int p : m_aj.ordenPestana) if (p >= 0 && p < noua::kPaginas && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
+    for (int p = 0; p < noua::kPaginas; ++p) if (std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
+    m_aj.ordenPestana = o;
+    auto& no = m_aj.sinPestana;
+    std::erase_if(no, [](int p) { return p < 0 || p >= noua::kPaginas; });
+    while (noua::kPaginas - static_cast<int>(no.size()) < kMinPestanas) no.erase(no.begin());
+    if (m_aj.principal < 0 || m_aj.principal >= noua::kPaginas) m_aj.principal = 0;
+    while (no.contains(m_aj.principal)) m_aj.principal = (m_aj.principal + 1) % noua::kPaginas;
+    std::erase_if(o, [&](int p) { return no.contains(p); });
+    m_ui.ponPestanas(std::move(o), m_aj.principal, alPrincipal);
 }
-// Cómo se acomodan los juegos y los homebrew, sus imágenes y el botón −.
+void NouaActivity::verPestana(int p) {
+    auto& no = m_aj.sinPestana;
+    if (!no.erase(p)) {
+        if (noua::kPaginas - static_cast<int>(no.size()) <= kMinPestanas) { m_ui.aviso("Debe haber al menos dos pestañas"); return; }
+        no.insert(p);
+    }
+    ponPestanas();
+    m_aj.guardar();
+}
+void NouaActivity::moverPestana(int p, int a) { // p pasa al lugar de a (las demás se recorren)
+    auto& o = m_aj.ordenPestana;
+    const auto de = std::find(o.begin(), o.end(), p), en = std::find(o.begin(), o.end(), a);
+    if (de == o.end() || en == o.end() || de == en) return;
+    if (de < en) std::rotate(de, de + 1, en + 1); else std::rotate(en, de, de + 1);
+    ponPestanas();
+    m_aj.guardar();
+}
+
+// Las pestañas (A toma una para moverla con ↑ ↓, como en el panel rápido; ← → la muestra o la oculta) y lo que llevan.
 void NouaActivity::ajJuegos() {
+    static const char* const titulo = "Pestañas y juegos";
+    if (m_ui.panel() != titulo) m_pestMueve = -1;
     Filas f;
-    f.grupo("Orden");
+    f.grupo("Pestañas: A para moverlas, ← → para mostrarlas u ocultarlas");
+    int elegida = -1;
+    for (const int p : m_aj.ordenPestana) {
+        Fila x;
+        x.clase = Fila::Valor;
+        x.nombre = kNombrePestana[p];
+        x.agarra = x.queda = x.callada = true;
+        x.dice = [this, p] { return std::string(m_aj.sinPestana.contains(p) ? "Oculta" : "Visible"); };
+        x.cambia = [this, p](int) { if (m_pestMueve < 0) { verPestana(p); m_audio.play("navigation"); } };
+        x.pulsa = [this, p] {
+            if (m_pestMueve < 0) { m_pestMueve = p; m_audio.play("activation"); }
+            else { if (m_pestMueve != p) moverPestana(m_pestMueve, p); m_pestMueve = -1; m_audio.play("confirm"); }
+            ajJuegos();
+        };
+        if (p == m_pestMueve) { x.activa = true; x.sub = "Muévela con ↑ ↓ y déjala con A"; elegida = static_cast<int>(f.r.size()); }
+        f.r.push_back(std::move(x));
+    }
+    f.valor("Principal", [this] { return std::string(kNombrePestana[m_aj.principal]); }, [this](int d) {
+        do m_aj.principal = gira(m_aj.principal, d < 0 ? -1 : 1, 0, noua::kPaginas - 1); while (m_aj.sinPestana.contains(m_aj.principal));
+        m_aj.guardar();
+        ponPestanas(true);
+    });
+    f.grupo("Juegos y homebrew");
     f.r.push_back(filaOrden(false));
     f.r.push_back(filaOrden(true));
-    f.grupo("Imágenes y botones");
+    f.accion("Juegos ocultos", [this] { ajOcultos(); }).queda = true;
     f.accion("Carátulas", [this] { ajCaratulas(); });
-    f.accion("Botón −", [this] { ajMenos(); });
-    m_ui.abrirPanel("Juegos y homebrew", std::move(f.r), false, [this] { ajustes(); });
+    m_ui.abrirPanel(titulo, std::move(f.r), false, [this] { m_pestMueve = -1; ajustes(); });
+    if (elegida >= 0) m_ui.elegirFila(elegida);
+    m_ui.alTeclear(m_pestMueve < 0 ? std::function<bool(Boton)>() : [this](Boton b) {
+        const auto& o = m_aj.ordenPestana;
+        const int n = static_cast<int>(std::find(o.begin(), o.end(), m_pestMueve) - o.begin()), a = n + (b == Boton::Aba ? 1 : -1);
+        if (b == Boton::Arr || b == Boton::Aba) {
+            if (a >= 0 && a < static_cast<int>(o.size())) { moverPestana(m_pestMueve, o[static_cast<size_t>(a)]); m_audio.play("navigation"); }
+            ajJuegos();
+            return true;
+        }
+        if (b == Boton::B) { m_pestMueve = -1; m_audio.play("confirm"); ajJuegos(); return true; }
+        return b == Boton::Izq || b == Boton::Der;
+    });
+}
+// Lo que hace cada botón y a dónde llega.
+void NouaActivity::ajBotones() {
+    Filas f;
+    f.accion("Panel rápido", [this] { ajRapido(); }, "Qué opciones lleva y en qué orden").queda = true;
+    f.accion("Botón −", [this] { ajMenos(); }, "Abre " + nombreMenos()).queda = true;
+    f.inter("Luz del botón HOME", [this] { return m_aj.luzHome; }, [this] {
+        m_aj.luzHome = !m_aj.luzHome;
+        m_aj.guardar();
+        m_ui.aviso(m_aj.luzHome ? "La luz de HOME avisará de las actualizaciones" : "La luz de HOME se queda apagada");
+    });
+    m_ui.abrirPanel("Botones y accesos", std::move(f.r), false, [this] { ajustes(); });
+}
+
+// ---------------------------------------------------------------- colecciones
+
+const std::vector<Elem>& NouaActivity::deColeccion(const Elem& e) {
+    static const std::vector<Elem> nada;
+    const auto i = m_dentro.find(e.id);
+    return i == m_dentro.end() ? nada : i->second;
+}
+std::set<std::string>* NouaActivity::coleccion(const std::string& nombre) {
+    for (auto& [n, lleva] : m_aj.colecciones) if (n == nombre) return &lleva;
+    return nullptr;
+}
+void NouaActivity::abrirColeccion(const Elem* e) {
+    if (e && e->accion == "nueva") return nuevaColeccion("");
+    const std::string antes = m_ui.coleccion;
+    m_ui.coleccion = e ? e->nombre : "";
+    publicar();
+    m_ui.entrar(e ? 0 : idColeccion(antes));
+}
+// Pide un nombre que no tenga otra. f recibe el ya revisado.
+static std::string sinOrillas(std::string t) {
+    while (!t.empty() && t.back() == ' ') t.pop_back();
+    t.erase(0, std::min(t.size(), t.find_first_not_of(' ')));
+    return t;
+}
+void NouaActivity::nuevaColeccion(const std::string& k) {
+    m_ui.pedirTexto("Nueva colección", "Por ejemplo: Para jugar en familia", "", 40, [this, k](std::string t) {
+        t = sinOrillas(std::move(t));
+        if (t.empty()) return;
+        if (coleccion(t)) { m_ui.aviso("Ya tienes una colección con ese nombre"); return; }
+        m_aj.colecciones.emplace_back(t, k.empty() ? std::set<std::string>{} : std::set<std::string>{k});
+        m_aj.guardar();
+        publicar();
+        if (!k.empty()) { m_ui.aviso("Se agregó a " + t); return; }
+        m_ui.elegir(idColeccion(t), noua::kColecciones);
+        ajColeccion(t);
+    });
+}
+void NouaActivity::opcionesColeccion(const Elem* e) {
+    if (e && e->accion == "nueva") return;
+    opcionesColeccion(e ? e->nombre : m_ui.coleccion);
+}
+void NouaActivity::opcionesColeccion(const std::string& nombre) {
+    Fila juegos{.nombre = "Elegir juegos"}, cambia{.nombre = "Cambiar nombre"}, quita{.nombre = "Eliminar colección", .roja = true}, nada{.nombre = "Cancelar"};
+    juegos.pulsa = [this, nombre] { ajColeccion(nombre); };
+    cambia.pulsa = [this, nombre] {
+        m_ui.pedirTexto("Cambiar nombre", "El de la colección", nombre, 40, [this, nombre](std::string t) {
+            t = sinOrillas(std::move(t));
+            if (t.empty() || t == nombre) return;
+            if (coleccion(t)) { m_ui.aviso("Ya tienes una colección con ese nombre"); return; }
+            for (auto& c : m_aj.colecciones) if (c.first == nombre) c.first = t;
+            if (m_ui.coleccion == nombre) m_ui.coleccion = t;
+            m_aj.guardar();
+            publicar();
+            if (m_ui.coleccion.empty()) m_ui.elegir(idColeccion(t), noua::kColecciones);
+        });
+    };
+    quita.pulsa = [this, nombre] {
+        Fila si{.nombre = "Eliminar", .roja = true}, no{.nombre = "Cancelar"};
+        si.pulsa = [this, nombre] {
+            std::erase_if(m_aj.colecciones, [&](const auto& c) { return c.first == nombre; });
+            m_aj.guardar();
+            publicar();
+        };
+        m_ui.preguntar("¿Eliminar " + nombre + "? Sus juegos se conservan.", {si, no});
+    };
+    m_ui.preguntar(nombre, {juegos, cambia, quita, nada});
+}
+void NouaActivity::ajColeccion(const std::string& nombre) {
+    Filas f;
+    for (const auto* v : {&m_juegos, &m_apps}) {
+        std::vector<const Game*> o;
+        for (const Game& g : *v) o.push_back(&g);
+        if (o.empty()) continue;
+        std::sort(o.begin(), o.end(), [](const Game* a, const Game* b) { return claveOrden(a->name) < claveOrden(b->name); });
+        f.grupo(v == &m_juegos ? "Juegos" : "Homebrew");
+        for (const Game* g : o) {
+            const std::string k = llave(*g);
+            f.inter(g->name, [this, nombre, k] { const auto* c = coleccion(nombre); return c && c->contains(k); }, [this, nombre, k] {
+                auto* c = coleccion(nombre);
+                if (!c) return;
+                if (!c->erase(k)) c->insert(k);
+                m_aj.guardar();
+                publicar();
+            });
+        }
+    }
+    if (f.r.empty()) { m_ui.aviso("Todavía no hay juegos para agregar"); return; }
+    m_ui.abrirPanel(nombre, std::move(f.r), false);
+}
+void NouaActivity::colecciones(const Elem& e) { // desde las opciones de un juego
+    const Game* g = juego(e.id);
+    if (!g) return;
+    const std::string k = llave(*g);
+    if (m_aj.colecciones.empty()) return nuevaColeccion(k);
+    Filas f;
+    for (const auto& c : m_aj.colecciones)
+        f.inter(c.first, [this, n = c.first, k] { const auto* v = coleccion(n); return v && v->contains(k); }, [this, n = c.first, k] {
+            auto* v = coleccion(n);
+            if (!v) return;
+            if (!v->erase(k)) v->insert(k);
+            m_aj.guardar();
+            m_repasa = true; // al salir de las opciones: si se quita de la que está abierta, su tarjeta se va
+        });
+    f.accion("Nueva colección", [this, k] { nuevaColeccion(k); }).separa = true;
+    m_ui.abrirPanel("Colecciones", std::move(f.r), false);
+}
+
+// Los juegos que no salen en Juegos: desde aquí se abren o vuelven a salir.
+void NouaActivity::ajOcultos() {
+    std::vector<const Game*> v;
+    for (const Game& g : m_juegos) if (m_aj.ocultos.contains(llave(g))) v.push_back(&g);
+    if (v.empty()) { m_ui.aviso("No hay juegos ocultos. Se ocultan desde sus opciones, con +"); ajJuegos(); return; }
+    std::sort(v.begin(), v.end(), [](const Game* a, const Game* b) { return claveOrden(a->name) < claveOrden(b->name); });
+    Filas f;
+    for (const Game* g : v) {
+        Elem e;
+        e.id = g->id;
+        e.nombre = g->name;
+        e.tipo = Tipo::Juego;
+        e.oculto = true;
+        f.accion(g->name, [this, e] {
+            Fila jugar{.nombre = "Jugar"}, sale{.nombre = "Mostrar en Juegos"}, nada{.nombre = "Cancelar"};
+            jugar.pulsa = [this, e] { m_ui.jugar(e); };
+            sale.pulsa = [this, e] {
+                ocultar(e);
+                m_ui.aviso(e.nombre + " vuelve a salir en Juegos");
+                if (m_ui.juegosOcultos) ajOcultos();
+                else ajJuegos();
+            };
+            nada.pulsa = [this] { ajOcultos(); };
+            m_ui.preguntar(e.nombre, {jugar, sale, nada});
+        });
+    }
+    m_ui.abrirPanel("Juegos ocultos", std::move(f.r), false, [this] { ajJuegos(); });
 }
 
 void NouaActivity::ajMenos() {
@@ -1879,8 +2068,8 @@ void NouaActivity::ajMenos() {
     s.queda = true; s.separa = true; s.activa = m_aj.menos.empty();
     const char* const t[3] = {"Elegir un juego", "Elegir un homebrew", "Elegir algo de Sistema"};
     for (int p = 0; p < 3; ++p)
-        if (!m_ui.pagina(p).empty() || (p == 1 && m_ui.ocultos)) { Fila& x = f.accion(t[p], [this, p] { ajMenosDe(p); }); x.queda = true; }
-    m_ui.abrirPanel("Botón −", std::move(f.r), false, [this] { ajJuegos(); });
+        if (!m_ui.pagina(p).empty() || (p == 1 && m_ui.ocultos) || (p == 0 && m_ui.juegosOcultos)) { Fila& x = f.accion(t[p], [this, p] { ajMenosDe(p); }); x.queda = true; }
+    m_ui.abrirPanel("Botón −", std::move(f.r), false, [this] { ajBotones(); });
 }
 void NouaActivity::ajMenosDe(int pagina) {
     Filas f;
@@ -1894,8 +2083,8 @@ void NouaActivity::ajMenosDe(int pagina) {
     };
     for (const Elem& e : m_ui.pagina(pagina))
         if (const Game* g = juego(e.id)) una(*g, e.nombre);
-    if (pagina == 1) // los ocultos también se pueden elegir
-        for (const Game& g : m_apps)
+    if (pagina < 2) // los ocultos también se pueden elegir
+        for (const Game& g : pagina ? m_apps : m_juegos)
             if (m_aj.ocultos.contains(llave(g))) una(g, g.name);
     static const char* const t[3] = {"Un juego para −", "Un homebrew para −", "Algo de Sistema para −"};
     m_ui.abrirPanel(t[pagina], std::move(f.r), false, [this] { ajMenos(); });
@@ -1961,7 +2150,7 @@ void NouaActivity::ajRapido() {
         ajRapido();
     }).queda = true;
     f.r.back().separa = true;
-    m_ui.abrirPanel("Tu panel rápido", std::move(f.r), false, [this] { m_mueve.clear(); ajustes(); });
+    m_ui.abrirPanel("Tu panel rápido", std::move(f.r), false, [this] { m_mueve.clear(); ajBotones(); });
     if (elegida >= 0) m_ui.elegirFila(elegida);
     m_ui.alTeclear(m_mueve.empty() ? std::function<bool(Boton)>() : [this](Boton b) {
         const auto o = personalizables();
@@ -2067,22 +2256,30 @@ void NouaActivity::ajPantalla() {
         m_aj.guardar();
         ponerIdioma();
     });
-    f.inter("Luz del botón HOME", [this] { return m_aj.luzHome; }, [this] {
-        m_aj.luzHome = !m_aj.luzHome;
-        m_aj.guardar();
-        m_ui.aviso(m_aj.luzHome ? "La luz de HOME avisará de las actualizaciones" : "La luz de HOME se queda apagada");
-    });
-    f.grupo("Pantallas");
-    f.accion("Pantalla de inicio", [this] { ajInicio(); }, m_aj.fotoInicio ? "Fondo: tu foto" : "Fondo: imagen de cada juego");
-    f.accion("Pantalla de bloqueo", [this] { ajBloqueo(); }, m_aj.bloqueo ? "Activada" : "Desactivada");
+    f.grupo("Fondo de pantalla");
+    Fila& a = f.accion("Imagen de cada juego", [this] { m_aj.fotoInicio = false; m_aj.guardar(); verFondo(); ajPantalla(); });
+    a.queda = true; a.activa = !m_aj.fotoInicio;
+    Fila& b = f.accion("Tu foto", [this] { if (m_aj.foto.empty()) return ajFotos(true); usarFoto(true); ajPantalla(); });
+    b.queda = true; b.activa = m_aj.fotoInicio;
+    if (!m_aj.foto.empty()) f.accion("Cambiar foto", [this] { ajFotos(true); }).queda = true;
+    f.grupo("Tarjetas");
+    for (int v = 0; v < 2; ++v) {
+        Fila& x = f.accion(v ? "Tarjetas verticales" : "Tarjetas horizontales", [this, v] {
+            m_aj.vistaInicio = v;
+            m_aj.guardar();
+            m_ui.ponVerticales(v == 1);
+            ajPantalla();
+        }, v ? "Con su carátula, el nombre, el tiempo y el botón abajo" : "Una tarjeta grande y las demás cuadradas");
+        x.queda = true;
+        x.activa = m_aj.vistaInicio == v;
+    }
+    f.inter("Mostrar el tiempo de juego", [this] { return m_aj.verTiempo; }, [this] { m_ui.verTiempo = m_aj.verTiempo = !m_aj.verTiempo; m_aj.guardar(); });
     m_ui.abrirPanel("Apariencia", std::move(f.r), false, [this] { ajustes(); });
 }
 
 void NouaActivity::ajBloqueo() {
     Filas f;
     f.inter("Usar pantalla de bloqueo", [this] { return m_aj.bloqueo; }, [this] { m_aj.bloqueo = !m_aj.bloqueo; m_aj.guardar(); ajBloqueo(); });
-    if (!m_aj.reloj24) // con el de 24 horas no hay nada que mostrar
-        f.inter("Mostrar a.m. y p.m.", [this] { return m_aj.ampm; }, [this] { m_ui.ampm = m_aj.ampm = !m_aj.ampm; m_aj.guardar(); });
     if (m_aj.bloqueo) {
         f.grupo("Al presionar el botón de bloqueo");
         for (const bool solo : {false, true}) {
@@ -2095,9 +2292,9 @@ void NouaActivity::ajBloqueo() {
                 [this](int d) { m_aj.tiempoBloqueo = gira(m_aj.tiempoBloqueo, d, 0, 6); m_aj.guardar(); m_quieta = 0; });
         f.inter("Desbloquear al tocar", [this] { return m_aj.tocarDesbloquea; }, [this] { m_ui.tocaDesbloquea = m_aj.tocarDesbloquea = !m_aj.tocarDesbloquea; m_aj.guardar(); });
     }
-    static const char* const n[4] = {"Juego actual", "Pantalla de inicio", "Color del tema", "Tu foto"};
+    static const char* const n[5] = {"Juego actual", "Pantalla de inicio", "Color del tema", "Tu foto", "Luces de noua"}; // como se guardan
     f.grupo("Fondo");
-    for (int i = 0; i < 4; ++i) {
+    for (const int i : {4, 0, 1, 2, 3}) {
         Fila& x = f.accion(n[i], [this, i] {
             if (i == 3 && m_aj.foto.empty()) return ajFotos(false);
             m_aj.vistaBloqueo = i;
@@ -2110,15 +2307,12 @@ void NouaActivity::ajBloqueo() {
     }
     if (!m_aj.foto.empty()) f.accion("Cambiar foto", [this] { ajFotos(false); }).queda = true;
     f.accion("Ver cómo queda", [this] { m_ui.bloquear(true); }).separa = true;
-    m_ui.abrirPanel("Pantalla de bloqueo", std::move(f.r), false, [this] { ajPantalla(); });
+    m_ui.abrirPanel("Pantalla de bloqueo", std::move(f.r), false, [this] { ajustes(); });
 }
 
 void NouaActivity::ajSonido() {
     refrescaRapido();
     Filas f;
-    f.grupo("Pantalla");
-    f.r.push_back(filaBrillo());
-    f.inter("Brillo automático", [this] { return m_cs.autoBrightness; }, [this] { m_cs.autoBrightness = !m_cs.autoBrightness; bib::writeConsoleSettings(m_cs); });
     f.grupo("Sonido");
     f.r.push_back(filaVolumen());
     auto aplica = [this] { m_audio.setSounds(m_aj.sonidos); m_aj.guardar(); };
@@ -2132,7 +2326,7 @@ void NouaActivity::ajSonido() {
     }
     f.barra("Volumen de la música", [this] { return m_aj.volMusica; }, [this](int d) { m_aj.volMusica = std::clamp(m_aj.volMusica + d * 5, 0, 100); m_audio.volumenMusica(m_aj.volMusica); m_aj.guardar(); });
     f.accion("Lista de canciones", [this] { abrirMusica([this] { ajSonido(); }); }).queda = true;
-    m_ui.abrirPanel("Pantalla y sonido", std::move(f.r), false, [this] { ajustes(); });
+    m_ui.abrirPanel("Sonido y música", std::move(f.r), false, [this] { ajustes(); });
 }
 
 void NouaActivity::ponerIdioma() { // el elegido en Apariencia, o el de la consola
@@ -2390,7 +2584,9 @@ void NouaActivity::ajFecha() {
     }
     auto dias = [this] { static const int n[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}; const int a = m_fecha.anio; return m_fecha.mes == 2 && ((a % 4 == 0 && a % 100) || a % 400 == 0) ? 29 : n[m_fecha.mes - 1]; };
     Filas f;
-    f.inter("Reloj de 24 horas", [this] { return m_aj.reloj24; }, [this] { m_aj.reloj24 = !m_aj.reloj24; m_24 = m_aj.reloj24; m_aj.guardar(); });
+    f.inter("Reloj de 24 horas", [this] { return m_aj.reloj24; }, [this] { m_aj.reloj24 = !m_aj.reloj24; m_24 = m_aj.reloj24; m_aj.guardar(); ajFecha(); });
+    if (!m_aj.reloj24) // con el de 24 horas no hay nada que mostrar
+        f.inter("Mostrar a.m. y p.m.", [this] { return m_aj.ampm; }, [this] { m_ui.ampm = m_aj.ampm = !m_aj.ampm; m_aj.guardar(); });
     f.inter("Poner sola por internet", [this] { return m_fecha.sola; }, [this] {
         if (R_SUCCEEDED(ordenes::setInternetTimeSync(!m_fecha.sola))) m_fecha.sola = !m_fecha.sola;
         else m_ui.aviso("No se pudo cambiar");
@@ -2409,7 +2605,7 @@ void NouaActivity::ajFecha() {
             m_ui.aviso(R_SUCCEEDED(ordenes::setManualDateTime(a)) ? "Fecha y hora guardadas" : "No se pudieron guardar la fecha y la hora");
         });
     }
-    m_ui.abrirPanel("Fecha y hora", std::move(f.r), false, [this] { ajAcerca(false); });
+    m_ui.abrirPanel("Fecha y hora", std::move(f.r), false, [this] { ajustes(); });
 }
 
 void NouaActivity::energia() { // el botón rojo del panel rápido
@@ -2426,13 +2622,18 @@ void NouaActivity::apagar() {
 }
 void NouaActivity::ajEnergia() {
     static const char* const plan[] = {"1 min", "3 min", "5 min", "10 min", "30 min", "Nunca"};
+    refrescaRapido();
     Filas f;
+    f.grupo("Pantalla");
+    f.r.push_back(filaBrillo());
+    f.inter("Brillo automático", [this] { return m_cs.autoBrightness; }, [this] { m_cs.autoBrightness = !m_cs.autoBrightness; bib::writeConsoleSettings(m_cs); });
+    f.grupo("Energía");
     f.valor("Suspender sola", [this] { return std::string(plan[std::clamp(m_cs.handheldSleep, 0, 5)]); },
             [this](int d) { m_cs.handheldSleep = gira(m_cs.handheldSleep, d, 0, 5); bib::writeConsoleSettings(m_cs); ordenes::applyIdlePolicy(); });
     f.accion("Suspender", [this] { m_lanzador.enterSleep(); }).separa = true;
     f.accion("Reiniciar", [this] { reiniciar(); });
     f.accion("Apagar", [this] { apagar(); }).roja = true;
-    m_ui.abrirPanel("Energía", std::move(f.r), false, [this] { ajustes(); });
+    m_ui.abrirPanel("Pantalla y energía", std::move(f.r), false, [this] { ajustes(); });
 }
 
 static size_t enUso() { return static_cast<size_t>(mallinfo().uordblks) >> 20; } // lo pedido de verdad, no lo apartado
@@ -2443,18 +2644,9 @@ void NouaActivity::medir() { // una vez por segundo, y solo mientras se ve
     m_medMem = std::to_string(enUso()) + " MB";
     m_medT = ya; m_medC = app().presentedFrames();
 }
-void NouaActivity::ajAcerca(bool entra) {
-    if (entra) {
-        m_cs = bib::readConsoleSettings(); // se puede llegar sin pasar por Ajustes
-    }
+void NouaActivity::ajAcerca() {
+    m_cs = bib::readConsoleSettings(); // se puede llegar sin pasar por Ajustes
     Filas f;
-    const bool nueva = m_ota == Ota::Hay || m_ota == Ota::Bajando || m_ota == Ota::Lista;
-    const std::string estado = nueva ? "Hay una versión nueva: " + m_otaV.nombre
-        : m_ota == Ota::Buscando ? "Buscando…"
-        : !m_otaMsg.empty() ? m_otaMsg
-        : "nouaNX " + std::string(comun::kVersion);
-    f.accion("Actualizaciones", [this] { m_actRapido.clear(); ajActualizar(); }, estado);
-    f.accion("Fecha y hora", [this] { ajFecha(); }, m_est.fecha.empty() ? m_est.hora : m_est.fecha + ", " + m_est.hora);
     f.grupo("Consola");
     f.dato("Sistema", m_cs.firmware);
     if (!m_cs.atmosphere.empty()) f.dato("Atmosphère", m_cs.atmosphere);
@@ -2470,7 +2662,7 @@ void NouaActivity::ajAcerca(bool entra) {
     f.dato("FPS", [this] { medir(); return m_medFps; });
     Fila& d = f.accion("Desactivar nouaNX", [this] { desactivar(); });
     d.roja = d.separa = true;
-    m_ui.abrirPanel("Acerca de la consola", std::move(f.r), false, [this] { if (m_acercaRapido) abrirRapido("Acerca de la consola"); else ajustes(); }); // vuelve a donde se vino
+    m_ui.abrirPanel("Acerca de", std::move(f.r), false, [this] { if (m_acercaRapido) abrirRapido("Acerca de"); else ajustes(); }); // vuelve a donde se vino
 }
 
 // ---------------------------------------------------------------- actualizaciones
@@ -2528,7 +2720,7 @@ void NouaActivity::otaPaso() {
     if (m_ota == Ota::Bajando && m_otaVisto != m_otaPor) { m_otaVisto = m_otaPor; app().requestRedraw(); }
     if (!listo(m_otaJob)) return;
     const std::string mal = m_otaJob.get();
-    const bool viendo = m_ui.panel() == "Actualizaciones", enAcerca = m_ui.panel() == "Acerca de la consola";
+    const bool viendo = m_ui.panel() == "Actualizaciones";
     if (m_ota == Ota::Buscando) {
         const bool nueva = mal.empty() && ota::masNueva(m_otaV.nombre, comun::kVersion);
         m_ota = nueva ? Ota::Hay : Ota::Nada;
@@ -2538,7 +2730,7 @@ void NouaActivity::otaPaso() {
             const int i = m_ui.filaElegida();
             m_ui.abrirPanel("Panel rápido", panelRapido(), false);
             m_ui.elegirFila(i);
-        } else if (nueva && !viendo && !enAcerca) m_ui.aviso("Hay una versión nueva de nouaNX en Acerca de la consola");
+        } else if (nueva && !viendo) m_ui.aviso("Hay una versión nueva de nouaNX en Ajustes > Actualizaciones");
         else if (!nueva && !m_otaCallada) m_ui.aviso(m_otaMsg);
         if (m_otaCallada && !m_otaAcerca) { // la búsqueda del día: si falla, otra vez en 10 minutos, hasta 3 veces; luego, solo a mano
             m_aj.fallosBusqueda = mal.empty() ? 0 : m_aj.fallosBusqueda + 1;
@@ -2552,7 +2744,6 @@ void NouaActivity::otaPaso() {
         m_ui.aviso(!mal.empty() ? mal : m_otaRapida ? "Actualización lista para instalar" : "Actualización lista. Se instala al reiniciar la consola");
     }
     if (viendo) ajActualizar();
-    if (enAcerca) ajAcerca(false); // el resultado, bajo Actualizaciones
     app().requestRedraw();
 }
 void NouaActivity::ajActualizar() {
@@ -2603,7 +2794,7 @@ void NouaActivity::ajActualizar() {
         f.r.push_back(std::move(g));
         for (Fila& d : filasNotas(m_otaV.notas)) f.r.push_back(std::move(d));
     }
-    m_ui.abrirPanel("Actualizaciones", std::move(f.r), false, [this] { if (!m_actRapido.empty()) abrirRapido(m_actRapido); else ajAcerca(false); });
+    m_ui.abrirPanel("Actualizaciones", std::move(f.r), false, [this] { if (!m_actRapido.empty()) abrirRapido(m_actRapido); else ajustes(); });
 }
 
 // ---------------------------------------------------------------- cada cuadro

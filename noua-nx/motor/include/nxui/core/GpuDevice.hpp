@@ -160,7 +160,7 @@ public:
     static constexpr uint64_t kDefaultImageBudget = 64u * 1024u * 1024u;
     // HomeNX: the last 8 MiB of the budget only go to what a screen can't do
     // without: text (the clock too) and app icons, uploaded inside an
-    // EssentialScope. Other pictures (artwork, news, Discord) are refused
+    // EssentialScope. Other pictures (artwork) are refused
     // first, so they can't starve the text cache. When they did, it evicted and
     // re-rendered labels every frame behind a GPU wait: lag and blank text.
     static constexpr uint64_t kEssentialReserve = 8u * 1024u * 1024u;

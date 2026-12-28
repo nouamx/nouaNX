@@ -685,17 +685,6 @@ std::map<std::string, PlayLogTotal> readPlayLog() {
 }
 } // namespace
 
-std::map<std::uint64_t, LoggedPlay> loggedTitlePlay() {
-    std::map<std::uint64_t, LoggedPlay> out;
-    for (const auto& [key, t] : readPlayLog()) {
-        if (key.rfind("title:", 0) != 0) continue;
-        const std::uint64_t id = std::strtoull(key.c_str() + 6, nullptr, 16);
-        if (!id) continue;
-        out[id] = {t.nanoseconds / 1'000'000'000ULL, t.last, static_cast<std::uint32_t>(t.launches)};
-    }
-    return out;
-}
-
 void loadLastPlayed(std::vector<Game>& games, std::vector<Game>& apps) {
     const auto totals = readPlayLog();
     for (auto* v : {&games, &apps})
@@ -914,46 +903,6 @@ void flushWrites() {
 }
 
 
-namespace {
-size_t toFile(char* p, size_t size, size_t n, void* user) {
-    return std::fwrite(p, size, n, static_cast<FILE*>(user)) * size;
-}
-} // namespace
-
-bool download(const std::string& url, const std::string& path) {
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    const std::string part = path + ".part";
-    FILE* f = std::fopen(part.c_str(), "wb");
-    if (!f) return false;
-    if (g_safeStart) {
-        std::fclose(f);
-        return false;
-    }
-    if (!t_curl) t_curl = curl_easy_init();
-    long status = 0;
-    if (CURL* c = t_curl) {
-        curl_easy_reset(c);
-        curl_easy_setopt(c, CURLOPT_URL, url.c_str());
-        curl_easy_setopt(c, CURLOPT_USERAGENT, "noua-nx");
-        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
-        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
-        curl_easy_setopt(c, CURLOPT_TIMEOUT, 300L);
-        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, toFile);
-        curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
-        if (curl_easy_perform(c) == CURLE_OK) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
-    }
-    std::fclose(f);
-    if (status != 200 || std::filesystem::file_size(part, ec) < 1024) {
-        std::filesystem::remove(part, ec);
-        return false;
-    }
-    std::filesystem::remove(path, ec);
-    std::filesystem::rename(part, path, ec);
-    return !ec;
-}
-
 std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool boxArt, ArtKind& kind) {
     if (!game.action.empty()) { // the Nintendo page
         kind = ArtKind::Icon;
@@ -1078,12 +1027,6 @@ unsigned char* decodePicture(const unsigned char* data, int size, int& w, int& h
         cv.notify_one();
     }
     return px;
-}
-
-long steamGridDbCheck(const std::string& key) {
-    std::string body;
-    return get(std::string(kSteamGridDb) + "/search/autocomplete/mario", body,
-               {"Authorization: Bearer " + key, "Accept: application/json"});
 }
 
 // Automatic time is the time service's (IStaticService 100). Changing it, and the
@@ -1416,13 +1359,6 @@ std::vector<std::uint8_t> thumbArt(const Game& game) {
     return {};
 }
 
-bool ownThumb(const Game& game) {
-    std::error_code ec;
-    for (const char* ext : {".iconme", ".coverme"})
-        if (std::filesystem::exists(std::string(kCacheDir) + "/" + hexId(game.id) + ext, ec)) return true;
-    return false;
-}
-
 std::vector<std::uint8_t> scaledDown(const std::uint8_t* rgba, int& w, int& h, int maxW) {
     const int nw = maxW, nh = std::max(1, static_cast<int>(static_cast<long long>(h) * maxW / w));
     std::vector<std::uint8_t> out(static_cast<size_t>(nw) * nh * 4);
@@ -1449,11 +1385,6 @@ std::vector<std::uint8_t> scaledDown(const std::uint8_t* rgba, int& w, int& h, i
 void scaleDown(std::vector<std::uint8_t>& rgba, int& w, int& h, int maxW) {
     if (w <= maxW || w <= 0 || h <= 0) return;
     rgba = scaledDown(rgba.data(), w, h, maxW);
-}
-
-void forgetPicture(std::uint64_t id, bool background) {
-    std::error_code ec;
-    std::filesystem::remove(std::string(kCacheDir) + "/" + hexId(id) + (background ? ".bg" : ".grid"), ec);
 }
 
 // Over 80% of it within a few steps of one colour: art has more going on.

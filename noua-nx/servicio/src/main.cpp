@@ -1050,7 +1050,7 @@ static bool menuExitExpected() {
 }
 
 // noua-nx: the menu said it was closing but its process is still there. Whatever
-// holds it up (once it was the Discord connection), it must not keep the game
+// holds it up, it must not keep the game
 // off the screen with HOME handed to a menu that no longer listens: close it.
 static void forceMenuGone(const char* why) {
     comun::FileLog::logCommit("[menu] still open %lums after asking to close (%s); closing it",
@@ -1962,13 +1962,6 @@ static bool handleMenuCommand() {
         break;
     }
 
-    case smi::SystemMessage::RestartMenuForDisplay: {
-        daemon::SystemAction action{};
-        action.type = daemon::SystemActionType::RestartMenuForDisplay;
-        g_actionQueue.enqueue(action);
-        break;
-    }
-
     case smi::SystemMessage::LaunchAlbum:
     case smi::SystemMessage::LaunchHomebrewApplet:
         {
@@ -2023,18 +2016,6 @@ static bool handleMenuCommand() {
         action.type = daemon::SystemActionType::LaunchHomebrewApp;
         action.requestId = requestId;
         action.titleId = args.host_title_id;
-        std::memcpy(&action.uid, args.user_uid, sizeof(action.uid));
-        result = g_actionQueue.enqueue(action);
-        recordOperationResult(requestId, msg, result);
-        break;
-    }
-
-    case smi::SystemMessage::LaunchFriendsScreen: {
-        auto args = reader.pop<smi::FriendsArgs>();
-        daemon::SystemAction action{};
-        action.type = daemon::SystemActionType::OpenFriendsScreen;
-        action.requestId = requestId;
-        action.titleId = args.screen;
         std::memcpy(&action.uid, args.user_uid, sizeof(action.uid));
         result = g_actionQueue.enqueue(action);
         recordOperationResult(requestId, msg, result);
@@ -2096,14 +2077,6 @@ static bool handleMenuCommand() {
     case smi::SystemMessage::RebootToPayload:
         startPowerSequence("smi-reboot-payload", smi::SystemMessage::RebootToPayload);
         break;
-
-    case smi::SystemMessage::RequestForeground:
-        appletRequestToGetForeground();
-        break;
-
-    case smi::SystemMessage::GetAppList: {
-        break;
-    }
 
     case smi::SystemMessage::GetSystemStatus: {
         auto status = buildSystemStatus();
@@ -2623,14 +2596,6 @@ static bool handleAction(daemon::SystemAction& action) {
             return true;
         }
 
-        case daemon::SystemActionType::RestartMenuForDisplay: {
-            // A resolution restart must preserve the lock requirement.
-            const auto mode = lock_screen::enabled() ? smi::MenuStartMode::WakeUp
-                                                     : smi::MenuStartMode::AppletReturn;
-            daemon::menu_la::launch(mode, buildSystemStatus());
-            return true;
-        }
-
         case daemon::SystemActionType::LaunchHomebrewApplet: {
             daemon::lifecycle::manager().record(daemon::lifecycle::Event::AppletLaunchRequested,
                 armGetSystemTick(), daemon::lifecycle::Component::Applet,
@@ -2736,15 +2701,6 @@ static bool handleAction(daemon::SystemAction& action) {
             if (R_FAILED(rc))
                 comun::FileLog::log("[action] NetConnect FAIL: 0x%X", rc);
             relaunchMenuAfterApplet("NetConnect");
-            return true;
-        }
-
-        case daemon::SystemActionType::OpenFriendsScreen: {
-            Result rc = launchUserProfile(action.uid, static_cast<FriendsLaArgType>(action.titleId));
-            recordOperationResult(action.requestId, smi::SystemMessage::LaunchFriendsScreen, rc);
-            if (R_FAILED(rc))
-                comun::FileLog::log("[action] Friends screen FAIL: 0x%X", rc);
-            relaunchMenuAfterApplet("Friends");
             return true;
         }
 
