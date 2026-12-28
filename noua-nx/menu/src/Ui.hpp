@@ -47,6 +47,7 @@ struct Elem {
     bool fijo = false;
     bool enJuegos = false;       // un homebrew que también sale en Juegos
     bool oculto = false;         // un homebrew que no sale en Homebrew, salvo que se pidan los ocultos
+    int cartucho = 0;            // 1: necesita su cartucho y no está puesto; 2: está puesto
 };
 // Un tema: el cristal con un ligero color. `vidrio` es oscuro para que las letras blancas se lean.
 struct Tono {
@@ -103,6 +104,7 @@ public:
     virtual Tex cuadrada(const Elem& e) = 0;
     virtual Tex alta(const Elem& e) = 0;
     virtual Tex soloAlta(const Elem& e) { return alta(e); } // la carátula alta, sin caer en el icono: nullptr si no hay
+    virtual Tex mural(const Elem&) { return nullptr; }   // Sistema y homebrew: su foto con la placa de cristal; nullptr, la de siempre
     virtual Tex paisaje(const Elem& e) = 0;
     virtual Tex foto() = 0;                               // la del usuario; nullptr: no hay o viene en camino
     virtual bool colores(const Elem& e, C out[2]) = 0;    // los de su imagen; false: todavía no se sabe o no tiene
@@ -178,6 +180,8 @@ public:
     void bloquear(bool suave = false);
     void desbloquear();
     bool bloqueada() const { return m_bloq; }
+    bool apagar(float dt);                     // la pantalla se va a negro antes de suspender; true: ya está negra
+    void encender();                           // y al despertar aparece desde el negro
     bool rAbreRapido() const { return m_lanza <= 0 && !m_bloq && !m_tec.abierto && !m_menu.abierto && !m_panel.abierto; } // R, aquí, abriría el panel rápido
     void preguntar(std::string titulo, std::vector<Fila> f);
     bool cerrarTodo();                         // true si había algo abierto
@@ -237,7 +241,9 @@ private:
     struct Teclado {
         std::string titulo, guia, texto;
         int max = 64, f = 1, c = 0;
-        bool abierto = false, mayus = false, simbolos = false;
+        bool abierto = false, simbolos = false;
+        int mayus = 0;              // 1: solo la siguiente letra; 2: fijas
+        size_t cur = 0;             // el cursor: byte de texto donde entra lo que se escribe
         std::function<void(std::string)> listo;
         Muelle e;
     };
@@ -255,7 +261,8 @@ private:
     bool m_edita = false; // en opciones: izquierda y derecha cambian la imagen elegida
     int m_tira = 1;       // la última de las tres que se eligió
     int m_cambio = 0; // 1 entra a Ver todo, 2 sale
-    float m_suave = 0, m_reloj = 0;
+    float m_suave = 0, m_reloj = 0, m_negro = 0; // m_negro: cuánto tapa el negro al suspender y despertar
+    bool m_apaga = false;
     Muelle m_lev;            // las pestañas: 0 relleno, 1 gota que aumenta lo de abajo
     float m_dockDed = 0;     // arrastrándola: dónde va el dedo
     bool enDock() const { return (m_g == Gesto::Toque && m_gelP == 1 && m_g0y >= 638 && m_g0y < 694 && m_g0x >= 106 && m_g0x < 106 + m_dockAncho) || m_g == Gesto::Dock; }
@@ -357,6 +364,8 @@ private:
     C realce(float a) const;                      // el relleno de lo elegido
     void teclaEn(Lienzo& l, const char* s, float cx, float cy, float d, float a, bool alargada); // sobre cristal
     void tecladoBoton(Boton b);
+    void moverCursor(int d);
+    void escena(Lienzo& l);
     void teclear(const std::string& s);
     void borrarLetra();
     void dibujaTeclado(Lienzo& l);

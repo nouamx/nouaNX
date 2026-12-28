@@ -1,5 +1,24 @@
-nouaNX 1.8.71
+nouaNX 1.8.75
 Pantalla de inicio propia para Nintendo Switch (hecha para sistema 23.0.1 y Atmosphere 1.12.1).
+
+NOVEDADES DE 1.8.75
+- Las carátulas y los fondos que ya están guardados salen sin esperar a los que se están bajando.
+- Si un servidor de imágenes no contesta, se deja descansar un minuto y se intenta después.
+- Si un juego no tiene imagen en internet, se recuerda una semana en vez de buscarla cada vez.
+- Con memoria libre, el menú conserva más carátulas y fondos; si falta, guarda menos. Es automático.
+
+NOVEDADES DE 1.8.74
+- En Sistema, Ajustes lleva un engrane y Álbum una imagen con montañas, los dos en líneas.
+
+NOVEDADES DE 1.8.73
+- Al encender la consola ya no debería volver a suspenderse sola: se ignoran las órdenes de suspender que quedaron pendientes de antes de despertar.
+- Al suspender, la pantalla se va a negro poco a poco, y al despertar aparece desde el negro.
+- Un juego en cartucho se puede abrir en cuanto lo pones, sin tener que bloquear y desbloquear.
+- Los juegos en cartucho llevan un icono en la esquina: blanco si está puesto, oscuro y tachado si falta.
+- Al cerrar un juego, "Cerrar" va antes que "Cancelar".
+- Teclado: Mayús una vez es para la siguiente letra, dos veces se queda fija y a la tercera se quita. L y R mueven el cursor.
+- Iconos nuevos para Álbum, Ajustes, Usuarios, Controles y Editor de Mii. Las fotos de fondo de la 1.8.72 (versión de prueba) se quitaron.
+- Cambia el servicio: después de instalarla, la consola pide dos reinicios.
 
 NOVEDADES DE 1.8.71
 - El avance de la descarga es de cristal esmerilado azul, con su borde claro, como el camino de la actualización.

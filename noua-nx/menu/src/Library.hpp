@@ -86,6 +86,16 @@ std::uint64_t homebrewHash();
 
 // The network, for the worker threads. Each keeps its connections open between
 // pictures; threadDone() lets them go when a worker ends.
+// Lo que un hilo de imágenes puede hacer con internet, y lo que le pasó.
+struct RedHilo {
+    bool local = false;    // solo lo guardado: no se pide nada
+    bool fondo = false;    // el hilo que baja imágenes: esperas cortas y descanso si un servidor no contesta
+    bool pidio = false;    // (local) habría hecho falta internet
+    bool fallo = false;    // alguna petición se quedó sin respuesta: no se sabe si hay imagen
+};
+RedHilo& redHilo();
+bool sinImagen(const std::string& shown);   // se buscó hace menos de una semana y no había
+void anotaSinImagen(const std::string& shown);
 bool startNetwork();
 void stopNetwork();
 void threadDone();
@@ -171,6 +181,7 @@ bool chooseCoverArt(const Game& game, const TitleChoice* choice, bool* tooBig = 
 std::vector<TitleChoice> thumbChoices(const Game& game, const std::string& key, size_t max = 14);
 bool chooseThumbArt(const Game& game, const TitleChoice* choice);
 std::vector<std::uint8_t> thumbArt(const Game& game); // la elegida; sin ella, la carátula elegida; vacío = su icono
+bool ownThumb(const Game& game); // ¿se eligió a mano su miniatura o su carátula?
 // + > Background picture: SteamGridDB's heroes to choose; the one chosen is kept (.bgme).
 std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, size_t max = 11,
                                      const std::string& query = {});

@@ -606,10 +606,17 @@ static bool rebuildAppCatalog(const char* reason, bool* outChanged = nullptr) {
         std::sort(now.begin(), now.end());
         changed = before != now;
     }
+    // noua-nx: with the same titles the menu isn't told to reload, so what changed in their flags (a game card put in
+    // or taken out) is left for sendViewFlagsUpdates() to notice and send. Kept here, it was never sent.
+    std::vector<std::pair<uint64_t, uint32_t>> oldFlags;
+    if (!changed)
+        for (s32 i = 0; i < prevCount; ++i) oldFlags.emplace_back(g_lastRecordTids[i], g_lastViewFlags[i]);
     g_lastRecordCount = count;
     for (s32 i = 0; i < count; ++i) {
         g_lastRecordTids[i] = records[i].id;
         g_lastViewFlags[i] = views[i].flags;
+        for (const auto& [id, flags] : oldFlags)
+            if (id == records[i].id) { g_lastViewFlags[i] = flags; break; }
     }
     for (s32 i = count; i < prevCount && i < kMaxTrackedApplicationRecords; ++i) {
         g_lastRecordTids[i] = 0;
@@ -1104,6 +1111,7 @@ static void noteSleep(char what) {
 static uint64_t g_lockAskedAt = 0;
 static uint64_t g_wokeAt = 0; // noua-nx: the press that wakes the console can arrive again as a power-button press
 static constexpr uint64_t kLockAnswerNs = 1'000'000'000ULL;
+static bool justWoke() { return g_wokeAt && armTicksToNs(armGetSystemTick() - g_wokeAt) < 1'500'000'000ULL; }
 
 static void startSleepSequence(const char* source) {
     g_lockAskedAt = 0;
@@ -1119,12 +1127,11 @@ static void startSleepSequence(const char* source) {
     comun::FileLog::log("[power] sleep requested source=%s", source);
     noteSleep('S');
     pushNotification(smi::MenuMessage::SleepSequence);
-    if (lock_screen::enabled()) {
-        // noua-nx: a moment for the menu to draw its lock screen: that frame is the
-        // one on screen at wake (without it, the home screen flashed first).
-        svcSleepThread(150'000'000ULL);
-        appletInvalidateTransitionLayer();
-    }
+    // noua-nx: a moment for the menu to fade to black: that frame is the one on
+    // screen at wake (without it, the home screen flashed first).
+    if (daemon::menu_la::isActive()) svcSleepThread(320'000'000ULL);
+    else if (lock_screen::enabled()) svcSleepThread(150'000'000ULL);
+    if (lock_screen::enabled()) appletInvalidateTransitionLayer();
 
     const Result rc = diag::end("POWER", "Sleep request END", appletStartSleepSequence(true));
     comun::FileLog::log("[power] StartSleepSequence rc=0x%X", rc);
@@ -1466,7 +1473,7 @@ static bool handleAppletMessages() {
         break;
 
         case 22: // power button
-        if (g_wokeAt && armTicksToNs(armGetSystemTick() - g_wokeAt) < 1'500'000'000ULL) {
+        if (justWoke()) {
             comun::FileLog::log("[ae] -> power press right after waking: ignored");
             break;
         }
@@ -1475,10 +1482,15 @@ static bool handleAppletMessages() {
             break;
         }
         [[fallthrough]];
+        case 29: // idle plan
+        case 32:
+        if (justWoke()) { // queued along with the one that put it to sleep
+            comun::FileLog::log("[ae] -> msg=%u right after waking: ignored", msg);
+            break;
+        }
+        [[fallthrough]];
         case 27: // thermal sleep request
         case 28: // low battery sleep request
-        case 29:
-        case 32:
         comun::FileLog::log("[ae] -> Sleep (msg=%u)", msg);
         // The console is going under on its own (idle plan or power button):
         // the menu needs the same handoff as a menu-initiated sleep.
@@ -2065,6 +2077,11 @@ static bool handleMenuCommand() {
         break;
 
     case smi::SystemMessage::EnterSleep:
+        // noua-nx: asked for just before the console went under and read once it woke: it put it straight back to sleep.
+        if (justWoke()) {
+            comun::FileLog::log("[smi] sleep request from before the wake: ignored");
+            break;
+        }
         startPowerSequence("smi-sleep", smi::SystemMessage::EnterSleep);
         break;
 

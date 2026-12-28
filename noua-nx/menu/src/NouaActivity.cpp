@@ -32,6 +32,8 @@
 #include <filesystem>
 #include <fstream>
 
+extern "C" size_t g_nouaHeap; // lo que se le dio al menú (main.cpp)
+
 namespace noua {
 
 using bib::Game;
@@ -358,11 +360,12 @@ bool NouaActivity::onCreate() {
     m_ui.tema(m_aj.color(m_hora), colorPropio(), true);
     verFondo();
     if (m_despierta || (m_arranque && m_aj.bloqueo)) m_ui.bloquear();
+    if (m_despierta) m_ui.encender();
     if (const auto e = comun::ota::leer("sdmc:"); e.fase == "lista") { m_ota = Ota::Lista; m_otaV.nombre = e.version; m_otaRapida = !comun::ota::tocaServicio("sdmc:"); }
 
     m_pintor = std::make_shared<Pintor>([this](nxui::Renderer& r) { dibujar(r); });
     rootBox().addChild(m_pintor);
-    for (int i = 0; i < 2; ++i) m_hilos.emplace_back([this, i] { obrero(i); });
+    for (int i = 0; i < 4; ++i) m_hilos.emplace_back([this, i] { obrero(i); });
     m_hilos.emplace_back([this] { estadoHilo(); });
     m_creada = true;
     marca("listo");
@@ -377,7 +380,7 @@ void NouaActivity::onDestroy() {
     {
         std::lock_guard<std::mutex> lk(m_mu);
         m_fin = true;
-        m_pedidos.clear();
+        m_pedidos.limpia();
     }
     m_cv.notify_all();
     for (auto& h : m_hilos)
@@ -409,7 +412,7 @@ void NouaActivity::onDestroy() {
     soltarAlbum();
 }
 
-bool NouaActivity::wantsFullRate() const { return m_t < 2 || m_ui.animando(); }
+bool NouaActivity::wantsFullRate() const { return m_t < 2 || m_dormirEn > 0 || m_ui.animando(); }
 
 void NouaActivity::onAfterPresent(nxui::Renderer&) {}
 
@@ -417,28 +420,34 @@ void NouaActivity::onAfterPresent(nxui::Renderer&) {}
 
 void NouaActivity::obrero(int i) {
     aparte();
-    if (i == 0) { m_red = !bib::g_safeStart && bib::startNetwork(); m_redLista = true; }
+    // 0 y 1: lo que está en la microSD. 2 y 3: lo que se baja; si un servidor no contesta, solo esperan estos.
+    bib::redHilo().fondo = i >= 2;
+    if (i == 2) { m_red = !bib::g_safeStart && bib::startNetwork(); m_redLista = true; }
+    if (i == 3) while (!m_redLista && !m_fin) svcSleepThread(5'000'000ULL);
     for (;;) {
         Pedido p;
         {
             std::unique_lock<std::mutex> lk(m_mu);
-            // El segundo hilo hace primero lo que no necesita internet (los iconos).
-            m_cv.wait(lk, [this] { return m_fin || (!m_pedidos.empty() && !m_dormida && m_llegadas.size() < 6); });
+            m_cv.wait(lk, [this, i] { return m_fin || (m_pedidos.hay(i) && !m_dormida && m_llegadas.size() < 6); });
             if (m_fin) break;
-            auto it = m_pedidos.begin();
-            if (i == 1) { // sin atorarse en una descarga mientras faltan iconos
-                for (auto k = m_pedidos.begin(); k != m_pedidos.end(); ++k)
-                    if (k->que == Icono) { it = k; break; }
-            }
-            p = std::move(*it);
-            m_pedidos.erase(it);
+            p = m_pedidos.saca(i, [](const Pedido& k) { return k.que == Icono; });
         }
         Llegada l;
         l.id = p.g.id; l.que = p.que; l.gen = p.gen;
+        auto& red = bib::redHilo();
+        red.local = !p.red;
+        red.pidio = red.fallo = false;
         try { hacer(p, l); } catch (const std::exception&) { l.px.clear(); }
+        l.parcial = red.local && red.pidio;
+        l.fallo = p.red && red.fallo;
         if (l.que == Icono && l.px.size() >= static_cast<std::size_t>(l.w) * l.h * 4 && l.w > 0) l.hayColor = coloresDe(l.px.data(), l.w, l.h, l.color);
         std::lock_guard<std::mutex> lk(m_mu);
         if (m_fin) break;
+        if (l.parcial) { // se muestra lo que haya y se manda a buscar
+            p.red = true;
+            m_pedidos.pon(std::move(p), true);
+            m_cv.notify_all();
+        }
         m_llegadas.push_back(std::move(l));
     }
     bib::threadDone();
@@ -500,6 +509,9 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
     const std::string guardada = p.que == Icono ? std::string() : bib::shownPath(p.g.id, std::string(p.que == Alta ? "noua-a" : "noua-f") + (m_clave.empty() ? "" : "k"));
     bib::ArtKind k = bib::ArtKind::Icon;
     if (!guardada.empty() && bib::readShown(guardada, l.px, l.w, l.h, k)) return;
+    const auto& red = bib::redHilo();
+    const bool nada = !guardada.empty() && bib::sinImagen(guardada); // ya se buscó y no hay
+    auto noHubo = [&] { if (p.red && !red.fallo && !bib::g_cutDownloads) bib::anotaSinImagen(guardada); };
     auto icono = [&](int w) { return abrirImagen(bib::gameIcon(p.g), l.px, l.w, l.h, w); };
     if (p.que == Icono) {
         if (p.propia) {
@@ -509,24 +521,26 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
         icono(288);
         return;
     }
-    while (!m_redLista && !m_fin) svcSleepThread(5'000'000ULL);
     if (p.que == Alta) {
-        if (!p.g.homebrew || p.propia) {
+        if (!nada && (!p.g.homebrew || p.propia)) {
             k = bib::ArtKind::Grid; // (la elegida a mano no dice qué es)
             const auto d = bib::cardArt(mira, m_clave, true, k);
+            if (red.local && red.pidio) return; // falta buscarla
             if ((k == bib::ArtKind::Grid || k == bib::ArtKind::Box) && abrirImagen(d, l.px, l.w, l.h, 500)) {
                 bib::writeShown(guardada, l.px, l.w, l.h, k);
                 return;
             }
+            noHubo();
         }
         l.px.clear(); // no hay: se queda el icono recortado
         return;
     }
-    const auto d = bib::backgroundArt(mira, m_clave, k);
-    if (k != bib::ArtKind::Icon && k != bib::ArtKind::Box && abrirImagen(d, l.px, l.w, l.h, 1280) && l.w > l.h) {
+    const auto d = nada ? std::vector<std::uint8_t>{} : bib::backgroundArt(mira, m_clave, k);
+    if (!(red.local && red.pidio) && k != bib::ArtKind::Icon && k != bib::ArtKind::Box && abrirImagen(d, l.px, l.w, l.h, 1280) && l.w > l.h) {
         bib::writeShown(guardada, l.px, l.w, l.h, k);
         return;
     }
+    if (!nada) noHubo();
     l.px.clear();
     std::uint32_t t[3];
     icono(128);
@@ -593,19 +607,18 @@ std::string NouaActivity::llave(const Game& g) const { return g.path.empty() ? i
 NouaActivity::Imagen& NouaActivity::pedir(const Elem& e, Que q) {
     Imagen& im = m_arte[e.id].i[q];
     im.usada = m_t;
-    if (!bib::g_minimo && !im.t && !im.pedida && im.fallos < 3 && m_t >= im.reintenta)
+    if (!bib::g_minimo && (!im.t || im.parcial) && !im.pedida && im.fallos < 3 && m_t >= im.reintenta)
         if (const Game* g = juego(e.id)) {
             im.pedida = true;
-            Pedido p{*g, q, (q == Icono ? m_aj.miniaturas : m_aj.caratulas).count(llave(*g)) > 0, im.gen, g->action};
+            Pedido p{*g, q, (q == Icono ? m_aj.miniaturas : m_aj.caratulas).count(llave(*g)) > 0, im.gen, g->action, im.parcial && im.t != nullptr};
             {
                 std::lock_guard<std::mutex> lk(m_mu);
                 // Lo que se mira ahora va antes que lo que se pidió al pasar.
-                if (q == Icono || (q == Alta && m_ui.verticales)) m_pedidos.push_back(std::move(p)); // (en la vista vertical se ven varias carátulas a la vez)
+                if (q == Icono || (q == Alta && m_ui.verticales)) m_pedidos.pon(std::move(p), false); // (en la vista vertical se ven varias carátulas a la vez)
                 else {
-                    for (auto it = m_pedidos.begin(); it != m_pedidos.end();)
-                        if (it->que == q && it->g.id != e.id) { m_arte[it->g.id].i[q].pedida = false; it = m_pedidos.erase(it); }
-                        else ++it;
-                    m_pedidos.push_front(std::move(p));
+                    m_pedidos.quita([&](const Pedido& k) { return k.que == q && k.g.id != e.id; },
+                                    [&](const Pedido& k) { m_arte[k.g.id].i[q].pedida = false; });
+                    m_pedidos.pon(std::move(p), true);
                 }
             }
             m_cv.notify_all();
@@ -632,6 +645,45 @@ Tex NouaActivity::paisaje(const Elem& e) {
     if (m_el.id == e.id && m_el.cual == Arte::Fondo && m_el.vista) return m_el.vista.get();
     return im.t.get();
 }
+// Las fotos de Dunas en Sistema y homebrew: apagadas por ahora (al volver, empaquetar.sh debe copiar recursos/fichas).
+constexpr bool kFotosDunas = false;
+Tex NouaActivity::mural(const Elem& e) {
+    if (!kFotosDunas || e.tipo == noua::Tipo::Juego || bib::g_minimo) return nullptr;
+    if (!m_muralPedido) {
+        m_muralPedido = true;
+        m_muralJob = std::async(std::launch::async, [] {
+            aparte();
+            std::vector<std::vector<std::uint8_t>> r(8);
+            for (int k = 0; k < 8; ++k) {
+                std::ifstream in(std::string(bib::kAssets) + "fichas/dunas/" + std::to_string(k) + ".jpg", std::ios::binary);
+                r[static_cast<size_t>(k)].assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            return r;
+        });
+    }
+    if (listo(m_muralJob)) { // ya están: pasan a la GPU (512×512 cada una)
+        auto r = m_muralJob.get();
+        for (size_t k = 0; k < r.size(); ++k) {
+            std::vector<std::uint8_t> px;
+            int w = 0, h = 0;
+            if (!abrirImagen(r[k], px, w, h, 512)) continue;
+            auto t = std::make_unique<nxui::Texture>();
+            if (t->loadFromPixels(app().gpu(), app().renderer(), px.data(), w, h)) m_mural[k] = std::move(t);
+        }
+        app().requestRedraw();
+    }
+    int n = 0;
+    if (e.tipo == noua::Tipo::Sistema)
+        n = e.accion == "album" ? 0 : e.accion == "ajustes" ? 1 : e.accion == "usuarios" ? 2 : e.accion == "controles" ? 3 : 4;
+    else {
+        auto [i, nuevo] = m_sinMural.try_emplace(e.id, false);
+        if (nuevo)
+            if (const bib::Game* g = juego(e.id)) i->second = g->fullCard || bib::ownThumb(*g);
+        if (i->second) return nullptr;
+        n = static_cast<int>((e.id ^ (e.id >> 29)) % 8);
+    }
+    return m_mural[n].get();
+}
 bool NouaActivity::colores(const Elem& e, C out[2]) {
     const auto i = m_arte.find(e.id);
     if (i == m_arte.end() || !i->second.hayColor) return false;
@@ -645,7 +697,7 @@ Ficha NouaActivity::ficha(const Elem& e) {
             a.fichaPedida = true;
             a.ficha.version = g->version;
             std::lock_guard<std::mutex> lk(m_mu);
-            m_pedidos.push_front({*g, Datos, false, 0, {}});
+            m_pedidos.pon({*g, Datos, false, 0, {}}, true);
             m_cv.notify_all();
         }
     return a.ficha;
@@ -660,9 +712,11 @@ Estado NouaActivity::estado() {
 
 void NouaActivity::soltar(std::unique_ptr<nxui::Texture> t) { if (t) m_adios.emplace_back(m_t + 3.f, std::move(t)); }
 void NouaActivity::olvidar(std::uint64_t id, Que q) {
+    m_sinMural.erase(id); // quizá se eligió o se quitó su miniatura
     Imagen& im = m_arte[id].i[q];
     soltar(std::move(im.t));
-    im.pedida = false;
+    im.pedida = im.parcial = false;
+    im.reintenta = 0;
     im.fallos = 0;
     ++im.gen;
 }
@@ -681,7 +735,13 @@ void NouaActivity::recibir() {
         if (l.que == Datos) { m_arte[l.id].ficha = l.ficha; continue; }
         Imagen& im = m_arte[l.id].i[l.que];
         if (l.gen != im.gen) continue;
-        im.pedida = false;
+        im.parcial = l.parcial || l.fallo;
+        if (l.parcial) { if (l.px.empty()) continue; } // sigue pedida: ya va en la cola de internet
+        else im.pedida = false;
+        if (l.fallo) { // el servidor no contestó: se queda lo que hay y se intenta después
+            im.reintenta = m_t + 65.f;
+            if (im.t || l.px.empty()) continue;
+        }
         if (l.que == Icono && !l.px.empty()) { Artes& a = m_arte[l.id]; a.hayColor = l.hayColor; a.color[0] = l.color[0]; a.color[1] = l.color[1]; }
         auto t = std::make_unique<nxui::Texture>();
         ++m_subidas;
@@ -696,7 +756,10 @@ void NouaActivity::recibir() {
 }
 void NouaActivity::limpiar() { // se quedan las que se usaron hace poco
     std::erase_if(m_adios, [this](const auto& a) { return m_t > a.first; });
-    const std::size_t tope[3] = {90, m_ui.verticales ? 14u : 3u, 5};
+    // Con memoria de sobra se guardan más, para no leerlas otra vez al volver; si falta, solo lo que se ve.
+    const auto& gpu = app().gpu();
+    const bool sobra = g_nouaHeap >= (256u << 20) && gpu.imageMemoryUsed() < gpu.imageMemoryBudget() * 7 / 10;
+    const std::size_t tope[3] = {90, m_ui.verticales ? (sobra ? 24u : 14u) : (sobra ? 10u : 3u), sobra ? 10u : 5u};
     for (int q = 0; q < 3; ++q) {
         std::vector<std::pair<float, Imagen*>> v;
         for (auto& [id, a] : m_arte)
@@ -731,6 +794,7 @@ void NouaActivity::publicar() {
         e.tipo = t;
         e.fijo = m_aj.fijos.count(k) > 0;
         e.oculto = oculto;
+        if (t == Tipo::Juego && (g.flags & comun::ns::AppViewFlag_IsGameCard)) e.cartucho = g.flags & comun::ns::AppViewFlag_IsGameCardInserted ? 2 : 1;
         e.enJuegos = t == Tipo::Homebrew && m_aj.enJuegos.count(k) > 0;
         r.push_back(std::move(e));
     };
@@ -823,9 +887,36 @@ std::string NouaActivity::nombreAbierto() {
     const Game* g = juego(abierto());
     return g ? g->name : "el programa abierto";
 }
+void NouaActivity::ponerEstado(std::uint64_t id, std::uint32_t flags) {
+    for (Game& g : m_juegos)
+        if (g.id == id && g.flags != flags) { g.flags = flags; m_repasa = true; }
+}
+// Los juegos en cartucho se vuelven a mirar cada 2 s: así se nota al ponerlo o quitarlo aunque el aviso de la consola no llegue.
+void NouaActivity::pasoCartuchos(float dt) {
+    if (listo(m_cartuchoJob))
+        for (const auto& [id, f] : m_cartuchoJob.get()) ponerEstado(id, f);
+    if (m_cartuchoJob.valid() || !app().renderEnabled() || (m_cartuchoEn -= dt) > 0) return;
+    m_cartuchoEn = 2;
+    std::vector<std::uint64_t> ids;
+    for (const Game& g : m_juegos)
+        if (g.path.empty() && (g.flags & comun::ns::AppViewFlag_IsGameCard)) ids.push_back(g.id);
+    if (ids.empty()) return;
+    m_cartuchoJob = std::async(std::launch::async, [ids = std::move(ids)] {
+        aparte();
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> r;
+        std::vector<comun::ns::ExtApplicationView> v(ids.size());
+        if (R_SUCCEEDED(comun::ns::queryApplicationViews(ids.data(), static_cast<int>(ids.size()), v.data())))
+            for (std::size_t i = 0; i < ids.size(); ++i) r.emplace_back(ids[i], v[i].flags);
+        return r;
+    });
+}
 std::string NouaActivity::puedeAbrir(const Elem& e) {
     const Game* g = juego(e.id);
     if (!g) return "Ya no está en la consola";
+    if (g->path.empty() && g->action.empty() && g->flags && !(g->flags & comun::ns::AppViewFlag_CanLaunch)) { // antes de decir que no, cómo está ahora
+        comun::ns::ExtApplicationView v{};
+        if (R_SUCCEEDED(comun::ns::queryApplicationViews(&g->id, 1, &v))) ponerEstado(g->id, v.flags);
+    }
     if (!g->path.empty() || !g->action.empty() || !g->flags || (g->flags & comun::ns::AppViewFlag_CanLaunch)) return {};
     using namespace comun::ns;
     if ((g->flags & AppViewFlag_IsGameCard) && !(g->flags & AppViewFlag_IsGameCardInserted)) return "Pon el cartucho para jugar " + g->name;
@@ -951,7 +1042,7 @@ void NouaActivity::hbConJuego(const std::string& ruta, const std::string& nombre
          cierra{.nombre = "Cerrar y abrir", .sub = "Con toda la memoria", .roja = true};
     sin.pulsa = [this, ruta] { sonido("activation"); abrirNro(ruta, true); };
     cierra.pulsa = [this, ruta] { cerrarJuego([this, ruta] { sonido("activation"); abrirNro(ruta, false); }); };
-    m_ui.preguntar("¿Cerrar " + nombreAbierto() + " para abrir " + nombre + "?", {nada, sin, cierra});
+    m_ui.preguntar("¿Cerrar " + nombreAbierto() + " para abrir " + nombre + "?", {cierra, sin, nada});
 }
 
 // ---------------------------------------------------------------- opciones de una tarjeta
@@ -2278,7 +2369,7 @@ void NouaActivity::pedirClave() {
         m_aj.guardar();
         {
             std::lock_guard<std::mutex> lk(m_mu);
-            m_pedidos.clear();
+            m_pedidos.limpia();
             m_clave = k;
         }
         for (auto& [id, a] : m_arte)
@@ -2566,23 +2657,20 @@ void NouaActivity::bombear() {
                 m_ui.refrescar();
                 break;
             case M::AppRecordsChanged: m_listasEn = 1; break;
-            case M::AppViewFlagsUpdate:
-                for (Game& g : m_juegos)
-                    if (g.id == n.app_id) g.flags = n.payload;
-                break;
+            case M::AppViewFlagsUpdate: ponerEstado(n.app_id, n.payload); break;
             case M::SleepSequence:
                 m_dormida = true;
                 m_quieta = 0;
                 m_luz.poner(noua::Luz::Apagada);
-                if (m_aj.bloqueo) { // así despierta ya bloqueada: se dibujan dos cuadros del bloqueo antes de dormir
-                    m_ui.bloquear();  // (el servicio espera un momento); si no, al despertar se veía el inicio
-                    m_dormirEn = 3;
-                    app().requestRedraw();
-                } else app().setSleeping(true);
+                m_dormirEn = 3; // se apaga poco a poco (el servicio espera un momento) y el último cuadro es negro:
+                app().requestRedraw(); // es lo que se ve al despertar, antes de que aparezca la pantalla
                 break;
             case M::LockRequest: // el botón de bloqueo, si primero solo bloquea
                 if (m_dormida) break;
-                if (m_despertoEn && armTicksToNs(armGetSystemTick() - m_despertoEn) < 1'500'000'000ULL) break; // el mismo botón que la despertó
+                if (m_despertoEn && armTicksToNs(armGetSystemTick() - m_despertoEn) < 1'500'000'000ULL) { // el mismo botón que la despertó
+                    ordenes::sendSimple(comun::smi::SystemMessage::LockFramePresented); // sin respuesta, el servicio la dormía al segundo
+                    break;
+                }
                 if (m_ui.bloqueada()) { m_lanzador.enterSleep(); break; }
                 m_ui.bloquear(true);
                 ordenes::sendSimple(comun::smi::SystemMessage::LockFramePresented);
@@ -2597,7 +2685,9 @@ void NouaActivity::bombear() {
                 app().setSleeping(false);
                 app().requestRedraw();
                 if (m_aj.bloqueo) m_ui.bloquear();
+                m_ui.encender();
                 m_listasEn = std::max(m_listasEn, 2.f);
+                m_cartuchoEn = 0;
                 break;
             case M::OperationFailed: {
                 char b[64];
@@ -2638,6 +2728,9 @@ void NouaActivity::entradas(float dt) {
     if (m_ui.escribiendo() && in.isHeld(B::B)) { // borrar seguido
         if (in.isDown(B::B)) m_borra = .45f;
         else if ((m_borra -= dt) <= 0) { m_borra = .07f; if (m_ui.hayTexto()) m_ui.boton(Boton::B); }
+    } else if (m_ui.escribiendo() && in.isHeld(B::L) != in.isHeld(B::R)) { // y mover el cursor seguido
+        if (in.isDown(B::L) || in.isDown(B::R)) m_borra = .4f;
+        else if ((m_borra -= dt) <= 0) { m_borra = .06f; m_ui.boton(in.isHeld(B::L) ? Boton::L : Boton::Rr); }
     }
     if (in.touchDown()) m_ui.dedoBaja(in.touchX(), in.touchY());
     else if (in.isTouching()) m_ui.dedoMueve(in.touchX(), in.touchY(), dt);
@@ -2673,7 +2766,12 @@ void NouaActivity::tiempoDeBloqueo() {
 void NouaActivity::onUpdate(float dt) {
     m_cuadro0 = armGetSystemTick();
     m_subidas = 0;
-    if (m_dormirEn > 0) { if (--m_dormirEn == 0) app().setSleeping(true); else app().requestRedraw(); }
+    if (m_dormirEn > 0) { // a negro, y dos cuadros más para que el negro llegue a la pantalla
+        if (m_ui.apagar(std::min(dt, 1.f / 30.f)) && --m_dormirEn == 0) {
+            if (m_aj.bloqueo) m_ui.bloquear(); // así despierta ya bloqueada
+            app().setSleeping(true);
+        } else app().requestRedraw();
+    }
     dt = std::min(dt, 1.f / 30.f);
     comun::timebudget::poll();
     medir(dt);
@@ -2744,10 +2842,11 @@ void NouaActivity::onUpdate(float dt) {
     if (m_bt && bluetooth::IsDiscovering() && m_ui.panel() != "Audífonos Bluetooth") bluetooth::StopDiscovery();
     if (m_ui.verOcultos && m_ui.enPagina() != 1) { m_ui.verOcultos = false; m_repasa = true; } // al salir de Homebrew se vuelven a ocultar
     pasoFotos();
-    if (m_repasa && !m_ui.enOpciones()) { m_repasa = false; publicar(); }
     // Lo que llega de la SD rehace las tarjetas: espera a que acabe la animación (desbloquear, abrir, deslizar), hasta 3 s.
     m_calma = m_ui.quieta() ? 0 : m_calma + dt;
     const bool calma = m_calma == 0 || m_calma > 3.f;
+    pasoCartuchos(dt);
+    if (m_repasa && calma && !m_ui.enOpciones()) { m_repasa = false; publicar(); }
     if (m_listasEn >= 0 && calma && (m_listasEn -= dt) < 0) { const bool t = m_listasOtra; m_listasOtra = false; pedirListas(t); }
 
     {
@@ -2866,7 +2965,7 @@ void NouaActivity::marca(const char* que) {
 
 bool NouaActivity::sinPendientes() {
     std::lock_guard<std::mutex> lk(m_mu);
-    return m_pedidos.empty() && m_llegadas.empty();
+    return m_pedidos.vacia() && m_llegadas.empty();
 }
 
 // Hasta que las imágenes llegaron y nada se mueve; entonces se anota el arranque (los últimos 80).

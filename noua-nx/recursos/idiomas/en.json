@@ -336,7 +336,9 @@
   "Modo desarrollador": "Developer mode",
   "Modo desarrollador activado": "Developer mode on",
   "Modo desarrollador desactivado: así la ve un usuario normal": "Developer mode off: this is what a regular user sees",
-  "Para ver los cambios completos y detallados, visita el repositorio en GitHub:": "For the full, detailed changes, visit the GitHub repository:"
+  "Para ver los cambios completos y detallados, visita el repositorio en GitHub:": "For the full, detailed changes, visit the GitHub repository:",
+  "MAYÚS": "SHIFT",
+  "Mover el cursor": "Move cursor"
  },
  "plantillas": {
   "{n} h jugadas": "{n} h played",

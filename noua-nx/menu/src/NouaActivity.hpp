@@ -1,5 +1,6 @@
 // nouaNX: une la pantalla (Ui) con el Switch.
 #pragma once
+#include "Cola.hpp"
 #include "Luz.hpp"
 #include "Ui.hpp"
 #include "Audio.hpp"
@@ -40,9 +41,9 @@ public:
 
 private:
     enum Que { Icono, Alta, Paisaje, Datos };
-    struct Pedido { bib::Game g; Que que; bool propia; std::uint32_t gen; std::string accion; };
-    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; };
-    struct Imagen { std::unique_ptr<nxui::Texture> t; bool pedida = false; std::uint32_t gen = 0; float usada = 0, reintenta = 0; int fallos = 0; };
+    struct Pedido { bib::Game g; Que que; bool propia; std::uint32_t gen; std::string accion; bool red = false; };
+    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
+    struct Imagen { std::unique_ptr<nxui::Texture> t; bool pedida = false, parcial = false; std::uint32_t gen = 0; float usada = 0, reintenta = 0; int fallos = 0; };
     struct Artes { Imagen i[3]; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
     struct Listas { std::vector<bib::Game> juegos, apps; std::uint64_t hash = 0; bool ok = false; };
     struct UsuarioPx { bib::User u; std::vector<std::uint8_t> px; int w = 0, h = 0; };
@@ -62,6 +63,11 @@ private:
     Tex alta(const Elem& e) override;
     Tex soloAlta(const Elem& e) override;
     Tex paisaje(const Elem& e) override;
+    Tex mural(const Elem& e) override;         // Sistema y homebrew: su foto de Dunas, con la placa de cristal
+    std::future<std::vector<std::vector<std::uint8_t>>> m_muralJob; // las 8 fotos, leídas aparte
+    std::unique_ptr<nxui::Texture> m_mural[8];
+    bool m_muralPedido = false;
+    std::map<std::uint64_t, bool> m_sinMural;  // homebrew con su miniatura elegida a mano: sin foto
     bool colores(const noua::Elem& e, noua::C out[2]) override;
     Ficha ficha(const Elem& e) override;
     Estado estado() override;
@@ -168,7 +174,7 @@ private:
 
     std::mutex m_mu;
     std::condition_variable m_cv;
-    std::deque<Pedido> m_pedidos;
+    noua::Cola<Pedido> m_pedidos;
     std::deque<Llegada> m_llegadas;
     std::vector<std::thread> m_hilos;
     std::atomic<bool> m_fin{false}, m_redLista{false}, m_dormida{false}, m_24{true};
@@ -186,6 +192,10 @@ private:
     std::string m_borraNombre;
     bool m_listasOtra = false;
     float m_listasEn = -1;
+    std::future<std::vector<std::pair<std::uint64_t, std::uint32_t>>> m_cartuchoJob; // cómo están los juegos en cartucho
+    float m_cartuchoEn = 1;
+    void ponerEstado(std::uint64_t id, std::uint32_t flags);
+    void pasoCartuchos(float dt);
     float m_calma = 0;  // cuánto lleva esperando a que la pantalla se quede quieta
 
     bib::AccountUidLike m_uid;

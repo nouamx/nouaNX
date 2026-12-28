@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <atomic>
@@ -57,13 +58,34 @@ size_t toString(char* p, size_t size, size_t n, void* user) {
 
 thread_local CURL* t_curl = nullptr; // each worker's: its connections stay open
 
+thread_local RedHilo t_red;
+
+// Un servidor que no contesta dos veces seguidas descansa un minuto (solo para los hilos que bajan imágenes).
+struct Descanso { int fallos = 0; std::uint64_t hasta = 0; };
+std::mutex g_descansaMu;
+std::map<std::string, Descanso> g_descansos;
+std::uint64_t ahoraMs() { return armTicksToNs(armGetSystemTick()) / 1000000ULL; }
+std::string servidor(const std::string& url) {
+    const size_t a = url.find("://"), b = a == std::string::npos ? 0 : a + 3;
+    return url.substr(b, url.find('/', b) - b);
+}
+
 // GET, the body in `out`; the HTTP status (0: no answer).
 long get(const std::string& url, std::string& out, const std::vector<std::string>& headers = {}) {
     out.clear();
-    if (g_safeStart) return 0;
+    if (t_red.local) { t_red.pidio = true; return 0; }
+    if (g_safeStart) { t_red.fallo = true; return 0; }
+    Descanso* pausa = nullptr; // (un map no mueve lo que guarda)
+    bool descansa = false;
+    if (t_red.fondo) {
+        std::lock_guard<std::mutex> lk(g_descansaMu);
+        pausa = &g_descansos[servidor(url)];
+        descansa = ahoraMs() < pausa->hasta;
+    }
+    if (descansa) { t_red.fallo = true; return 0; }
     if (!t_curl) t_curl = curl_easy_init();
     CURL* c = t_curl;
-    if (!c) return 0;
+    if (!c) { t_red.fallo = true; return 0; }
     curl_easy_reset(c); // the open connections stay
     curl_slist* list = nullptr;
     for (const std::string& h : headers) list = curl_slist_append(list, h.c_str());
@@ -76,6 +98,11 @@ long get(const std::string& url, std::string& out, const std::vector<std::string
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
+    if (pausa) {
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 6L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 8L);
+    }
     curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L); // nouaNX: al cerrarse, una descarga no hace esperar al juego
     curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return g_cutDownloads ? 1 : 0; });
     curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
@@ -87,6 +114,12 @@ long get(const std::string& url, std::string& out, const std::vector<std::string
     if (rc == CURLE_OK) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
     else comun::tls::noteFailure(url, rc, "sdmc:/config/noua-nx/net.log"); // (for the next bug report)
     curl_slist_free_all(list);
+    if (status == 0 || status == 401 || status == 403 || status == 429 || status >= 500) t_red.fallo = true;
+    if (pausa && !g_cutDownloads) {
+        std::lock_guard<std::mutex> lk(g_descansaMu);
+        if (status != 0) *pausa = {};
+        else if (++pausa->fallos >= 2) *pausa = Descanso{0, ahoraMs() + 60000};
+    }
     return status;
 }
 
@@ -303,10 +336,13 @@ std::string nameKey(const std::string& name) {
 }
 
 // GameTDB's box covers: the index CI builds (romfs:/gametdb.tsv), then the
-// cover in the region that has it first. Only the worker thread asks.
+// cover in the region that has it first. The download workers ask.
 std::string gametdbCover(const Game& game) {
+    if (t_red.local) { t_red.pidio = true; return {}; }
     static std::unordered_map<std::string, std::pair<std::string, char>> index;
     static bool loaded = false;
+    static std::mutex loadMu; // dos hilos bajan a la vez
+    std::unique_lock<std::mutex> loadLk(loadMu);
     if (!loaded) {
         loaded = true;
         std::ifstream in(std::string(kAssets) + "gametdb.tsv");
@@ -317,6 +353,7 @@ std::string gametdbCover(const Game& game) {
             index[line.substr(0, a)] = {line.substr(a + 1, b - a - 1), line[b + 1]};
         }
     }
+    loadLk.unlock();
     auto it = index.find(nameKey(game.name));
     if (it == index.end()) return {};
     const char region = it->second.second;
@@ -325,10 +362,11 @@ std::string gametdbCover(const Game& game) {
     static std::atomic<int> unreachable{0}; // no answer at all, several times: rest a minute
     static std::atomic<std::uint64_t> restUntil{0};
     const std::uint64_t nowMs = armTicksToNs(armGetSystemTick()) / 1000000ULL;
-    if (nowMs < restUntil) return {};
+    if (nowMs < restUntil) { t_red.fallo = true; return {}; }
     if (unreachable >= 3) {
         unreachable = 0;
         restUntil = nowMs + 60000;
+        t_red.fallo = true;
         return {};
     }
     std::string body;
@@ -727,6 +765,7 @@ std::vector<std::uint8_t> gameIcon(const Game& game) {
     return game.path.empty() ? comun::control_cache::readIcon(game.id) : readHomebrewIcon(game.path);
 }
 
+RedHilo& redHilo() { return t_red; }
 bool startNetwork() { return red::abrir(); }
 void stopNetwork() { red::cerrar(); }
 
@@ -1159,6 +1198,15 @@ void writeShown(const std::string& path, const std::vector<std::uint8_t>& rgba, 
     writeLater(path, std::move(data));
 }
 
+bool sinImagen(const std::string& shown) {
+    std::ifstream in(shown + ".no");
+    long long t = 0;
+    if (!(in >> t)) return false;
+    const long long va = static_cast<long long>(std::time(nullptr)) - t;
+    return va >= 0 && va < 7 * 24 * 3600;
+}
+void anotaSinImagen(const std::string& shown) { writeLater(shown + ".no", std::to_string(static_cast<long long>(std::time(nullptr)))); }
+
 void forgetShown(std::uint64_t id) {
     const std::string start = hexId(id) + ".";
     std::error_code ec;
@@ -1181,6 +1229,7 @@ void forgetArt(std::uint64_t id) {
 }
 
 bool keptBack(std::uint64_t id, const char* ext) {
+    if (t_red.local) { t_red.pidio = true; return false; } // primero se busca la nueva
     std::error_code ec;
     const std::string aside = std::string(kCacheDir) + "/kept/" + hexId(id) + ext;
     if (!std::filesystem::exists(aside, ec)) return false;
@@ -1365,6 +1414,13 @@ std::vector<std::uint8_t> thumbArt(const Game& game) {
         if (!mine.empty() && opensHere(std::string(mine.begin(), mine.end()))) return mine;
     }
     return {};
+}
+
+bool ownThumb(const Game& game) {
+    std::error_code ec;
+    for (const char* ext : {".iconme", ".coverme"})
+        if (std::filesystem::exists(std::string(kCacheDir) + "/" + hexId(game.id) + ext, ec)) return true;
+    return false;
 }
 
 std::vector<std::uint8_t> scaledDown(const std::uint8_t* rgba, int& w, int& h, int maxW) {

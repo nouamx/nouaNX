@@ -526,7 +526,7 @@ bool Ui::animando() const {
         || !m_lev.quieto(.004f) || !m_gel.quieto(.01f) || !m_gsx.quieto(.1f) || !m_gsy.quieto(.1f) || !m_barL.quieto(.01f) || m_barT > 0
         || lejos(m_tono, m_tonoT) > .004f || lejos(m_tono2, m_tono2T) > .004f
         || !m_claro.quieto(.004f) || !m_bloqE.quieto(.004f) || !m_tec.e.quieto(.004f) || !m_dv.quieto(.004f) || m_cas != (m_dv.t > 0 ? kCasFin : 0.f) || !m_lx.quieto() || !m_nombre.quieto(.01f) || !m_par.quieto(.0002f)) return true;
-    if (m_respira) return true;
+    if (m_respira || m_negro > 0) return true;
     for (const auto& t : m_t)
         if (t.salto != Salto::No || !t.x.quieto() || !t.y.quieto() || !t.w.quieto() || !t.cw.quieto() || !t.wh.quieto(.01f)) return true;
     return false;
@@ -791,7 +791,7 @@ void Ui::jugar(const Elem& e) {
     if (con.abierto()) {
         Fila nada{.nombre = "Cancelar"}, si{.nombre = "Cerrar y abrir", .roja = true};
         si.pulsa = [this, e] { con.cerrarJuego([this, e] { empezar(e, false); }); };
-        return preguntar("¿Cerrar " + con.nombreAbierto() + " para abrir " + e.nombre + "?", {nada, si});
+        return preguntar("¿Cerrar " + con.nombreAbierto() + " para abrir " + e.nombre + "?", {si, nada});
     }
     empezar(e, false);
 }
@@ -799,7 +799,7 @@ void Ui::pedirCierre() {
     if (!con.abierto()) return aviso("No hay ningún juego abierto");
     Fila nada{.nombre = "Cancelar"}, si{.nombre = "Cerrar", .roja = true};
     si.pulsa = [this] { const std::string n = con.nombreAbierto(); con.cerrarJuego([this, n] { aviso(n + " se cerró"); colocar(); }); };
-    preguntar("¿Cerrar " + con.nombreAbierto() + "? Se pierde lo que no hayas guardado.", {nada, si});
+    preguntar("¿Cerrar " + con.nombreAbierto() + "? Se pierde lo que no hayas guardado.", {si, nada});
 }
 
 void Ui::boton(Boton b) {
@@ -929,7 +929,7 @@ void Ui::pedirTexto(std::string titulo, std::string guia, std::string inicial, i
     const float e = m_tec.e.v;
     m_tec = {};
     m_tec.titulo = std::move(titulo); m_tec.guia = std::move(guia); m_tec.texto = std::move(inicial);
-    m_tec.max = max; m_tec.listo = std::move(f); m_tec.abierto = true; m_tec.e.v = e; m_tec.e.t = 1;
+    m_tec.cur = m_tec.texto.size(); m_tec.max = max; m_tec.listo = std::move(f); m_tec.abierto = true; m_tec.e.v = e; m_tec.e.t = 1;
     if (quietud) m_tec.e.fija(1);
     con.sonido("show_modal");
 }
@@ -937,14 +937,21 @@ void Ui::teclear(const std::string& s) {
     int n = 0;
     for (unsigned char c : m_tec.texto) n += (c & 0xC0) != 0x80;
     if (n >= m_tec.max) return aviso("No caben más letras");
-    m_tec.texto += s;
-    m_tec.mayus = false;
+    m_tec.texto.insert(m_tec.cur, s);
+    m_tec.cur += s.size();
+    if (m_tec.mayus == 1) m_tec.mayus = 0;
     con.sonido("navigation");
 }
 void Ui::borrarLetra() {
-    auto& t = m_tec.texto;
-    while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
-    if (!t.empty()) t.pop_back();
+    const size_t fin = m_tec.cur;
+    moverCursor(-1);
+    m_tec.texto.erase(m_tec.cur, fin - m_tec.cur);
+}
+void Ui::moverCursor(int d) { // una letra, que puede ocupar varios bytes
+    auto& t = m_tec;
+    auto sigue = [&] { return t.cur < t.texto.size() && (static_cast<unsigned char>(t.texto[t.cur]) & 0xC0) == 0x80; };
+    if (d < 0 && t.cur > 0) do --t.cur; while (t.cur > 0 && sigue());
+    if (d > 0 && t.cur < t.texto.size()) do ++t.cur; while (sigue());
     con.sonido("navigation");
 }
 void Ui::tecladoBoton(Boton b) {
@@ -964,15 +971,17 @@ void Ui::tecladoBoton(Boton b) {
         }
         case Boton::A:
             if (t.f < 4) { teclear((t.simbolos ? kSimbolos : t.mayus ? kMayus : kLetras)[static_cast<size_t>(t.f)][static_cast<size_t>(t.c)]); break; }
-            if (t.c == 0) { t.mayus = !t.mayus; t.simbolos = false; con.sonido("navigation"); }
+            if (t.c == 0) { t.mayus = (t.mayus + 1) % 3; t.simbolos = false; con.sonido("navigation"); }
             else if (t.c == 1) { t.simbolos = !t.simbolos; con.sonido("navigation"); }
             else if (t.c == 2) teclear(" ");
             else if (t.c == 3) borrarLetra();
             else listo();
             break;
         case Boton::B: if (t.texto.empty()) { cerrar(); con.sonido("hide_modal"); } else borrarLetra(); break;
-        case Boton::X: t.mayus = !t.mayus; t.simbolos = false; con.sonido("navigation"); break;
+        case Boton::X: t.mayus = (t.mayus + 1) % 3; t.simbolos = false; con.sonido("navigation"); break;
         case Boton::Y: teclear(" "); break;
+        case Boton::L: moverCursor(-1); break;
+        case Boton::Rr: moverCursor(1); break;
         case Boton::Mas: listo(); break;
         case Boton::Menos: case Boton::Home: cerrar(); con.sonido("hide_modal"); break;
         default: break;
@@ -995,10 +1004,13 @@ void Ui::dibujaTeclado(Lienzo& l) {
     l.texto(recorta(l, t.guia, F16, 940), 166, 136 + by, F16, alfa(c, .88f));
     const R campo{165, 164 + by, 950, 62};
     l.caja(campo, realce(en), 20);
-    std::string v = t.texto; // lo último siempre se ve
-    while (l.ancho(v, F24) > 890 && !v.empty()) v.erase(0, largo(static_cast<unsigned char>(v[0])));
+    std::string v = t.texto.substr(0, t.cur), sig = t.texto.substr(t.cur); // el cursor siempre se ve
+    while (l.ancho(v, F24) > (sig.empty() ? 890 : 800) && !v.empty()) v.erase(0, largo(static_cast<unsigned char>(v[0])));
+    const float cx = l.ancho(v, F24);
+    while (!sig.empty() && cx + l.ancho(sig, F24) > 896) { do sig.pop_back(); while (!sig.empty() && (static_cast<unsigned char>(sig.back()) & 0xC0) == 0x80); if (!sig.empty() && static_cast<unsigned char>(sig.back()) >= 0xC0) sig.pop_back(); }
+    if (!sig.empty()) l.texto(sig, campo.x + 28 + cx, campo.y + 31, F24, c);
     l.texto(v, campo.x + 22, campo.y + 31, F24, c);
-    if (std::fmod(m_reloj, 1.f) < .55f) l.caja({campo.x + 25 + l.ancho(v, F24), campo.y + 16, 2.5f, 30}, c, 1);
+    if (std::fmod(m_reloj, 1.f) < .55f) l.caja({campo.x + 24 + cx, campo.y + 16, 2.5f, 30}, c, 1);
     auto una = [&](const std::string& s, R r, bool foco, bool puesta, int f, int k, Fuente fu) {
         const C nl = c.r > .5f ? alfa(kTinta, en) : alfa(kBlanco, en);
         l.caja(r, foco ? alfa(c, .96f) : puesta ? alfa(c, .4f) : realce(en), 18);
@@ -1008,10 +1020,10 @@ void Ui::dibujaTeclado(Lienzo& l) {
     const auto& m = t.simbolos ? kSimbolos : t.mayus ? kMayus : kLetras;
     for (int f = 0; f < 4; ++f)
         for (int k = 0; k < 10; ++k) una(m[static_cast<size_t>(f)][static_cast<size_t>(k)], {kTecX + k * kTecP, 244 + by + f * 70.f, 86, kTecA}, t.f == f && t.c == k, false, f, k, F24);
-    for (int k = 0; k < 5; ++k) una(kBajas[k].n, {kTecX + kBajas[k].x, 244 + by + 280, kBajas[k].w, kTecA}, t.f == 4 && t.c == k, (k == 0 && t.mayus) || (k == 1 && t.simbolos), 4, k, F20m);
-    const std::pair<const char*, const char*> p[] = {{"B", "Borrar"}, {"X", "Mayús"}, {"Y", "Espacio"}, {"−", "Cancelar"}, {"+", "Listo"}};
+    for (int k = 0; k < 5; ++k) una(k == 0 && t.mayus == 2 ? "MAYÚS" : kBajas[k].n, {kTecX + kBajas[k].x, 244 + by + 280, kBajas[k].w, kTecA}, t.f == 4 && t.c == k, (k == 0 && t.mayus) || (k == 1 && t.simbolos), 4, k, F20m);
+    const std::pair<const char*, const char*> p[] = {{"B", "Borrar"}, {"X", "Mayús"}, {"Y", "Espacio"}, {"−", "Cancelar"}, {"+", "Listo"}, {"L", ""}, {"R", "Mover el cursor"}};
     float x = 166;
-    for (const auto& [k, n] : p) { teclaEn(l, k, x + 14, 640 + by, 28, en, false); l.texto(n, x + 36, 640 + by, F16, c); x += 36 + l.ancho(n, F16) + 26; }
+    for (const auto& [k, n] : p) { teclaEn(l, k, x + 14, 640 + by, 28, en, false); if (!*n) { x += 34; continue; } l.texto(n, x + 36, 640 + by, F16, c); x += 36 + l.ancho(n, F16) + 26; }
 }
 
 // ---------------------------------------------------------------- bloqueo
@@ -1278,6 +1290,7 @@ void Ui::dedoSube() {
 
 void Ui::paso(float dt) {
     m_reloj += dt;
+    if (!m_apaga) m_negro = std::max(0.f, m_negro - dt / .45f);
     m_fm = std::min(1.f, m_fm + dt / .45f);
     m_par.paso(dt, 40, 1);
     m_dv.paso(dt);
@@ -1466,7 +1479,15 @@ void Ui::dibujaTarjeta(Lienzo& l, int i, float abre) {
     const float tenue = e.oculto && m_p == 1 ? mez(.38f, 1, std::max(D, abre)) : 1; // los ocultos se distinguen
     const float rad = (24 + o * 4) * pl;
     const Tex al = vert && e.tipo != Tipo::Sistema ? con.soloAlta(e) : nullptr;
+    const Tex mu = !al && e.tipo != Tipo::Juego ? con.mural(e) : nullptr;
     if (al) l.imagen(al, t.cara, rad, a * tenue);
+    else if (mu) { // su foto, con la placa de cristal al centro: encima va el glifo, o el icono de la app
+        l.imagen(mu, t.cara, rad, a * tenue);
+        if (e.tipo == Tipo::Homebrew && c) {
+            const float z = std::min(t.cara.w, t.cara.h) * .4f;
+            l.imagen(c, {t.cara.x + (t.cara.w - z) / 2, t.cara.y + (t.cara.h - z) / 2, z, z}, z * .22f, a * tenue);
+        }
+    }
     else if (vert && c) { // sin carátula: su icono, sobre él mismo difuminado
         l.caja(t.cara, {.16f, .19f, .27f, .9f * a}, rad);
         l.imagen(c, t.cara, rad, .32f * a * tenue);
@@ -1480,9 +1501,9 @@ void Ui::dibujaTarjeta(Lienzo& l, int i, float abre) {
         l.texto(letra, t.cara.x + (t.cara.w - l.ancho(letra, F33)) / 2, t.cara.y + t.cara.h / 2, F33, {1, 1, 1, .85f * a * tenue});
     }
     if (e.tipo == Tipo::Sistema) {
-        const char* ic = e.accion == "album" ? "photo" : e.accion == "ajustes" ? "gear" : e.accion == "usuarios" ? "friends"
-                       : e.accion == "controles" ? "pad" : "news";
-        l.icono(ic, t.cara.x + t.cara.w / 2, t.cara.y + t.cara.h / 2, t.cara.w * .4f, {1, 1, 1, a});
+        const char* ic = e.accion == "album" ? "sis-album" : e.accion == "ajustes" ? "sis-ajustes" : e.accion == "usuarios" ? "sis-usuarios"
+                       : e.accion == "controles" ? "sis-controles" : "sis-mii";
+        l.icono(ic, t.cara.x + t.cara.w / 2, t.cara.y + t.cara.h / 2, std::min(t.cara.w, t.cara.h) * (mu ? .34f : .4f), {1, 1, 1, a});
     }
     if (D > .01f)
         if (const Tex al = con.alta(e)) l.imagen(al, t.cara, rad, D);
@@ -1493,6 +1514,14 @@ void Ui::dibujaTarjeta(Lienzo& l, int i, float abre) {
         l.caja(r, {0, 0, 0, negro(abre)}, (31 + o * 9) * pl);
     }
     if (abre > .25f) return;
+    if (e.cartucho) { // en una esquina: lleno y blanco si está puesto; oscuro y tachado si falta
+        const bool hay = e.cartucho == 2;
+        const float d = mez(34, 44, o), q = a * (1 - abre * 4);
+        const R b{t.cara.x + t.cara.w - d - 10, t.cara.y + t.cara.h - d - 10, d, d};
+        l.caja(b, hay ? C{1, 1, 1, .94f * q} : C{.04f, .05f, .08f, .62f * q}, d / 2);
+        if (!hay) l.contorno(b, {1, 1, 1, .4f * q}, d / 2, 1.5f);
+        l.icono(hay ? "cartucho" : "cartucho-falta", b.x + d / 2, b.y + d / 2, d * .62f, hay ? alfa(kTinta, q) : C{1, 1, 1, .92f * q});
+    }
     if (!f && e.fijo && !m_todo) l.caja({t.cara.x + t.cara.w - 22, t.cara.y + 12, 10, 10}, {1, 1, 1, .95f * a}, 5);
     if (abre <= 0) zona(r, [this, i, f] {
         if (m_det) return;
@@ -2166,7 +2195,20 @@ void Ui::entibiar(Lienzo& l) { // los textos de los dos paneles se preparan ante
         }
 }
 
+bool Ui::apagar(float dt) {
+    m_apaga = true;
+    m_negro = quietud ? 1 : std::min(1.f, m_negro + dt / .2f);
+    return m_negro >= 1;
+}
+void Ui::encender() {
+    m_apaga = false;
+    m_negro = quietud ? 0 : 1;
+}
 void Ui::dibujar(Lienzo& l) {
+    if (m_negro < 1) escena(l);
+    if (m_negro > 0) l.caja({0, 0, W, H}, {0, 0, 0, suave(m_negro)}, 0);
+}
+void Ui::escena(Lienzo& l) {
     m_zonas.clear();
     m_barras.clear();
     const Elem* e = actual();
