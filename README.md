@@ -9,10 +9,6 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 
 ![La pantalla de inicio](docs/inicio.png)
 
-| Pantalla de bloqueo | Panel rápido |
-|---|---|
-| ![La pantalla de bloqueo](docs/bloqueo.png) | ![El panel rápido](docs/panel.png) |
-
 ## Tus juegos, a tu manera
 
 - **Colecciones:** junta los juegos y homebrew que quieras. Uno puede estar en varias.
@@ -20,9 +16,13 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 - **Juegos ocultos:** quita un juego de la vista sin borrarlo.
 - **Tiempo de juego** en cada tarjeta.
 
-![La información de un juego](docs/juego.png)
+| Opciones de un juego | Colecciones |
+|---|---|
+| ![Las opciones de un juego](docs/juego.png) | ![Una colección con tres juegos](docs/colecciones.png) |
 
 ## Hazlo tuyo
+
+![Las miniaturas, carátulas y fondos disponibles para un juego](docs/imagenes.png)
 
 - **Imágenes:** mira juntas todas las miniaturas, carátulas y fondos disponibles para un juego y elige los que más te
   gusten, de SteamGridDB (con tu clave) o tuyos. Si no eliges carátula, nouaNX busca una por ti.
@@ -32,6 +32,10 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 - **Pantalla de bloqueo:** luces suaves, tu foto, el juego en pausa o el color del tema.
 - **Botón −:** abre lo que tú elijas, sea un juego, un homebrew o una app del sistema.
 - **Sonidos:** dos paquetes incluidos, y puedes agregar los tuyos.
+
+| Pantalla de bloqueo | Ajustes |
+|---|---|
+| ![La pantalla de bloqueo](docs/bloqueo.png) | ![Los ajustes de apariencia](docs/ajustes.png) |
 
 ## Fácil de usar
 
@@ -43,6 +47,10 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 - **En tu idioma:** español, inglés o portugués, según el de la consola.
 - **Actualizaciones desde la consola:** nouaNX te avisa cuando hay una versión nueva y la instalas sin sacar la tarjeta SD.
   Hasta la luz del botón HOME puede avisarte.
+
+| Panel rápido | Apps del sistema |
+|---|---|
+| ![El panel rápido](docs/panel.png) | ![La pestaña Sistema, con el Álbum](docs/sistema.png) |
 
 ## Antes de instalar
 
