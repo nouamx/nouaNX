@@ -1,8 +1,11 @@
 # nouaNX
 
-Un launcher personalizado para Switch con Atmosphère. nouaNX reemplaza el menú HOME por uno hecho de vidrio:
-tus juegos en tarjetas esmeriladas que dejan ver el fondo, animaciones suaves con rebote y todo pensado para que tu
-consola se vea y se sienta como tuya.
+**Tu Switch, con un menú de inicio que sí se siente tuyo.**
+
+nouaNX reemplaza el menú HOME de las consolas con Atmosphère por uno de cristal esmerilado. Tus juegos van en
+tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges y casi todo se puede cambiar a tu gusto.
+
+**[Descargar la última versión](../../releases/latest)** · [Cómo se instala](#instalar) · [Cómo se quita](#volver-al-menú-de-nintendo)
 
 ![La pantalla de inicio](docs/inicio.png)
 
@@ -10,35 +13,45 @@ consola se vea y se sienta como tuya.
 |---|---|
 | ![La pantalla de bloqueo](docs/bloqueo.png) | ![El panel rápido](docs/panel.png) |
 
+## Tus juegos, a tu manera
+
+- **Colecciones:** junta los juegos y homebrew que quieras. Uno puede estar en varias.
+- **Pestañas:** decide cuáles se ven, en qué orden y con cuál empieza el menú.
+- **Juegos ocultos:** quita un juego de la vista sin borrarlo.
+- **Tiempo de juego** en cada tarjeta.
+
 ![La información de un juego](docs/juego.png)
 
-Hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1.
+## Hazlo tuyo
 
-> **Importante.** Con una consola modificada no entres a la eShop ni a otros servicios de Nintendo: pueden
-> bloquearla. nouaNX no se conecta a los servidores de Nintendo.
+- **Imágenes:** mira juntas todas las miniaturas, carátulas y fondos disponibles para un juego y elige los que más te
+  gusten, de SteamGridDB (con tu clave) o tuyos. Si no eliges carátula, nouaNX busca una por ti.
+- **Temas:** transparente, claro, oscuro, automático según la hora, adaptativo al juego o con tu propio color.
+- **Fondos:** la imagen de cada juego o una foto tuya, desde el Álbum o la tarjeta SD.
+- **Tarjetas:** horizontales, o verticales con la carátula completa.
+- **Pantalla de bloqueo:** luces suaves, tu foto, el juego en pausa o el color del tema.
+- **Botón −:** abre lo que tú elijas, sea un juego, un homebrew o una app del sistema.
+- **Sonidos:** dos paquetes incluidos, y puedes agregar los tuyos.
 
-## Qué trae
+## Fácil de usar
 
-- Un tutorial corto la primera vez; se repite en Ajustes > Botones y accesos.
-- Juegos, homebrew y apps del sistema en tres pestañas, con miniatura, carátula y fondo que puedes cambiar
-  (de SteamGridDB, GameTDB o tus propias imágenes).
-- Tiempo de juego.
-- Pantalla de bloqueo con tu foto, el juego en pausa o el color del tema.
-- Botón − personalizable: abre el juego, homebrew o app del sistema que tú elijas.
-- De fondo, la imagen de cada juego, o una foto tuya desde el Álbum o la carpeta `wallpapers`.
-- Panel rápido personalizable: brillo, volumen, Wi-Fi, modo avión, Bluetooth, tema, reiniciar o entrar a hekate.
-  Cada opción puede ir como botón, como acceso o quedar oculta, en el orden que quieras.
-- Ajustes en grande, con las secciones a la izquierda: Apariencia, Pestañas y juegos, Pantalla de bloqueo,
-  Botones y accesos, Sonido y música, Internet y Bluetooth, Pantalla y energía, Controles, Fecha y hora, Usuarios,
-  Actualizaciones y Acerca de.
-- Temas claro, oscuro, automático, adaptativo al juego y personalizado.
-- Homebrew dentro de un juego (con toda la memoria) o sobre el Álbum.
-- Dos paquetes de sonidos (puedes agregar más manualmente).
-- Se actualiza desde la consola: busca una versión nueva en el primer desbloqueo del día y cada vez que abres el panel rápido.
-  Un camino en azul (la cápsula de la batería, Actualizaciones) te lleva hasta ella, y el
-  panel rápido muestra cómo va la descarga.
-- La luz del botón HOME avisa de las actualizaciones, también en la Switch Lite: parpadea si hay una nueva, respira
-  mientras se descarga y queda fija cuando está lista. Se activa o desactiva en Ajustes > Botones y accesos.
+- **Tutorial:** la primera vez te enseña los controles sobre tu propio menú, en unos pasos cortos. Puedes repetirlo
+  cuando quieras.
+- **Panel rápido con R:** brillo, volumen, Wi-Fi, modo avión, Bluetooth y los accesos que elijas, en el orden que quieras.
+- **Ajustes manteniendo R:** todo en una sola pantalla.
+- **Homebrew:** ábrelo dentro de un juego, con toda la memoria, o sobre el Álbum.
+- **En tu idioma:** español, inglés o portugués, según el de la consola.
+- **Actualizaciones desde la consola:** nouaNX te avisa cuando hay una versión nueva y la instalas sin sacar la tarjeta SD.
+  Hasta la luz del botón HOME puede avisarte.
+
+## Antes de instalar
+
+- Necesitas una Switch con **Atmosphère**.
+- Está hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1. Si lo usas en otro modelo o
+  versión, [cuéntame cómo te fue](https://github.com/nouamx/nouaNX/issues).
+- nouaNX no se conecta a los servidores de Nintendo.
+
+> **Importante.** Con una consola modificada no entres a la eShop ni a otros servicios de Nintendo: pueden bloquearla.
 
 ## Instalar
 
@@ -46,15 +59,21 @@ Hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1.
 2. Apaga la consola y pon la tarjeta SD en tu computadora.
 3. Guarda una copia de `atmosphere/contents/0100000000001000`, si existe.
 4. Copia las carpetas `atmosphere` y `switch` del zip a la raíz de la tarjeta y acepta reemplazar.
-5. Enciende la consola.
+5. Enciende la consola. El tutorial te enseña el resto.
 
-Para volver al menú de Nintendo: Ajustes > Acerca de > Desactivar nouaNX. Si la pantalla queda negra, borra
-`atmosphere/contents/0100000000001000` de la tarjeta. Más detalles en [LEEME.txt](LEEME.txt).
+¿Vienes de CardsNX? La primera vez, nouaNX trae tus nombres, carátulas elegidas, juegos fijados y clave de SteamGridDB.
 
-## Sugerencias y errores
+## Volver al menú de Nintendo
 
-¿Encontraste un error o quieres que nouaNX haga algo más? Cuéntamelo en
-[Issues](https://github.com/nouamx/nouaNX/issues) y lo reviso para una próxima versión.
+Probarlo no te compromete: ve a Ajustes > Acerca de > **Desactivar nouaNX** y la consola se reinicia con el menú de
+siempre. Si la pantalla queda negra, borra `atmosphere/contents/0100000000001000` de la tarjeta SD.
+
+Más detalles en [LEEME.txt](LEEME.txt).
+
+## Ayúdame a mejorarlo
+
+¿Encontraste un error o se te ocurrió algo? Cuéntamelo en [Issues](https://github.com/nouamx/nouaNX/issues). Varias
+funciones de nouaNX empezaron como una sugerencia. Y si te gusta, deja una ⭐: ayuda a que más gente lo encuentre.
 
 ## Licencia
 
