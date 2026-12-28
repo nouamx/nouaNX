@@ -7,7 +7,11 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 
 **[Descargar la última versión](../../releases/latest)** · [Cómo se instala](#instalar) · [Cómo se quita](#volver-al-menú-de-nintendo)
 
-![La pantalla de inicio](docs/inicio.png)
+![La pantalla de inicio con tarjetas horizontales](docs/inicio.png)
+
+**¿Prefieres ver las carátulas completas?** Cambia a las tarjetas verticales en Ajustes > Apariencia.
+
+![La pantalla de inicio con tarjetas verticales](docs/verticales.png)
 
 ## Tus juegos, a tu manera
 
@@ -28,7 +32,7 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
   gusten, de SteamGridDB (con tu clave) o tuyos. Si no eliges carátula, nouaNX busca una por ti.
 - **Temas:** transparente, claro, oscuro, automático según la hora, adaptativo al juego o con tu propio color.
 - **Fondos:** la imagen de cada juego o una foto tuya, desde el Álbum o la tarjeta SD.
-- **Tarjetas:** horizontales, o verticales con la carátula completa.
+- **Tarjetas:** horizontales, con la imagen del juego de fondo a la vista, o verticales, con la carátula completa.
 - **Pantalla de bloqueo:** luces suaves, tu foto, el juego en pausa o el color del tema.
 - **Botón −:** abre lo que tú elijas, sea un juego, un homebrew o una app del sistema.
 - **Sonidos:** dos paquetes incluidos, y puedes agregar los tuyos.
