@@ -42,9 +42,9 @@ public:
 private:
     enum Que { Icono, Alta, Paisaje, Datos };
     struct Pedido { bib::Game g; Que que; bool propia; std::uint32_t gen; std::string accion; bool red = false; };
-    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
+    struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px, luz; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
     struct Imagen { std::unique_ptr<nxui::Texture> t; bool pedida = false, parcial = false; std::uint32_t gen = 0; float usada = 0, reintenta = 0; int fallos = 0; };
-    struct Artes { Imagen i[3]; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
+    struct Artes { Imagen i[3]; std::unique_ptr<nxui::Texture> luz; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
     struct Listas { std::vector<bib::Game> juegos, apps; std::uint64_t hash = 0; bool ok = false; };
     struct UsuarioPx { bib::User u; std::vector<std::uint8_t> px; int w = 0, h = 0; };
     struct Eleccion { // ‹ › en Carátula o Fondo
@@ -63,11 +63,8 @@ private:
     Tex alta(const Elem& e) override;
     Tex soloAlta(const Elem& e) override;
     Tex paisaje(const Elem& e) override;
-    Tex mural(const Elem& e) override;         // Sistema y homebrew: su foto de Dunas, con la placa de cristal
-    std::future<std::vector<std::vector<std::uint8_t>>> m_muralJob; // las 8 fotos, leídas aparte
-    std::unique_ptr<nxui::Texture> m_mural[8];
-    bool m_muralPedido = false;
-    std::map<std::uint64_t, bool> m_sinMural;  // homebrew con su miniatura elegida a mano: sin foto
+    Tex mural(const Elem& e) override;         // homebrew: su luz de color, detrás del icono
+    std::map<std::uint64_t, bool> m_sinMural;  // homebrew con su miniatura elegida a mano: sin luz
     bool colores(const noua::Elem& e, noua::C out[2]) override;
     Ficha ficha(const Elem& e) override;
     Estado estado() override;

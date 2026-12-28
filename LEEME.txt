@@ -1,5 +1,12 @@
-nouaNX 1.8.75
+nouaNX 1.8.77
 Pantalla de inicio propia para Nintendo Switch (hecha para sistema 23.0.1 y Atmosphere 1.12.1).
+
+NOVEDADES DE 1.8.77
+- Icono nuevo para Editor de Mii.
+
+NOVEDADES DE 1.8.76
+- Fondos nuevos en Sistema y Homebrew: una luz suave que cae a negro, con un color para cada aplicación.
+- En Homebrew el color sale del icono de la app. Las miniaturas y los fondos que elegiste a mano se quedan.
 
 NOVEDADES DE 1.8.75
 - Las carátulas y los fondos que ya están guardados salen sin esperar a los que se están bajando.

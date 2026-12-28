@@ -98,25 +98,25 @@ dibuja("sis-controles") { c in
     }
 }
 
-// Editor de Mii: un rostro y un destello
-func destello(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath {
-    let p = CGMutablePath(), k = r * 0.22
-    p.move(to: pt(x, y - r))
-    p.addQuadCurve(to: pt(x + r, y), control: pt(x + k, y - k)); p.addQuadCurve(to: pt(x, y + r), control: pt(x + k, y + k))
-    p.addQuadCurve(to: pt(x - r, y), control: pt(x - k, y + k)); p.addQuadCurve(to: pt(x, y - r), control: pt(x - k, y - k))
-    p.closeSubpath()
-    return p
-}
+// Editor de Mii: las letras, macizas
 dibuja("sis-mii") { c in
-    c.strokeEllipse(in: CGRect(x: 44 - 32, y: 100 - 56 - 32, width: 64, height: 64))
-    c.fillEllipse(in: CGRect(x: 33 - 3.6, y: 100 - 50 - 5, width: 7.2, height: 10))
-    c.fillEllipse(in: CGRect(x: 55 - 3.6, y: 100 - 50 - 5, width: 7.2, height: 10))
-    c.move(to: pt(32, 66)); c.addQuadCurve(to: pt(56, 66), control: pt(44, 76)); c.strokePath()
-    let grande = destello(80, 20, 15)
-    aire(c, grande, 9)
-    c.addPath(grande); c.fillPath()
-    c.setFillColor(blanco(0.55)); c.addPath(destello(91, 42, 6.5)); c.fillPath()
+    let k: CGFloat = 0.33
+    func q(_ x: CGFloat, _ y: CGFloat) -> CGPoint { pt(50 + (x - 138) * k, 50 + (y - 100) * k) }
+    let m = CGMutablePath()
+    m.move(to: q(32, 178)); m.addLine(to: q(32, 54))
+    m.addArc(center: q(43, 54), radius: 11 * k, startAngle: .pi, endAngle: 0.26, clockwise: true)
+    m.addArc(center: q(90, 158), radius: 5 * k, startAngle: .pi + 0.26, endAngle: -0.26, clockwise: false)
+    m.addArc(center: q(137, 54), radius: 11 * k, startAngle: .pi - 0.26, endAngle: 0, clockwise: true)
+    m.addLine(to: q(148, 178))
+    c.setLineWidth(30 * k); c.setLineCap(.butt); c.setLineJoin(.round)
+    c.addPath(m); c.strokePath()
+    for x in [195.0, 243.0] {
+        let x = CGFloat(x), a = q(x, 40), r = 17.5 * k
+        c.fillEllipse(in: CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r))
+        c.move(to: q(x, 67)); c.addLine(to: q(x, 178)); c.setLineWidth(29 * k); c.strokePath()
+    }
 }
+
 // Cartucho: la esquina cortada, su etiqueta y los contactos; el que falta, tachado
 func cartucho(_ c: CGContext) {
     let p = CGMutablePath()

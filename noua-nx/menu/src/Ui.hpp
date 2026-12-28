@@ -104,7 +104,7 @@ public:
     virtual Tex cuadrada(const Elem& e) = 0;
     virtual Tex alta(const Elem& e) = 0;
     virtual Tex soloAlta(const Elem& e) { return alta(e); } // la carátula alta, sin caer en el icono: nullptr si no hay
-    virtual Tex mural(const Elem&) { return nullptr; }   // Sistema y homebrew: su foto con la placa de cristal; nullptr, la de siempre
+    virtual Tex mural(const Elem&) { return nullptr; }   // Sistema y homebrew: su luz de color, con el icono encima; nullptr, sin ella
     virtual Tex paisaje(const Elem& e) = 0;
     virtual Tex foto() = 0;                               // la del usuario; nullptr: no hay o viene en camino
     virtual bool colores(const Elem& e, C out[2]) = 0;    // los de su imagen; false: todavía no se sabe o no tiene
@@ -406,6 +406,10 @@ std::string recorta(Lienzo& l, const std::string& s, Fuente f, float w);
 std::vector<Fila> filasNotas(const std::string& md);
 
 // Un paisaje suave de ondas para lo que no tiene arte propio (RGBA, w*h*4).
+// Dos luces suaves arriba, una con el tono y otra casi neutra, que caen a negro: el fondo de Sistema y homebrew.
+// (pantalla: el fondo entero, que lleva un velo encima y necesita más luz)
+std::vector<std::uint8_t> luces(int w, int h, float tono, float sat, bool pantalla = false);
+void tonoDeApp(const C* suyo, std::uint64_t id, float& tono, float& sat); // suyo: el color de su icono, o nullptr si no tiene
 std::vector<std::uint8_t> paisajeSuave(int w, int h, std::uint32_t oscuro, std::uint32_t medio, std::uint32_t claro, int semilla);
 
 } // namespace noua

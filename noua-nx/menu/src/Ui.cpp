@@ -205,6 +205,38 @@ std::vector<std::uint8_t> paisajeSuave(int w, int h, std::uint32_t o, std::uint3
     return px;
 }
 
+std::vector<std::uint8_t> luces(int w, int h, float tono, float sat, bool pantalla) {
+    const float luz = pantalla ? 1.62f : 1.2f, cae = pantalla ? 1.05f : 1.45f;
+    const C izq = deHsv(tono, sat * 1.1f, (.30f + .2f * sat) * luz), der = deHsv(tono + .045f - std::floor(tono + .045f), sat * .72f, .5f * luz);
+    auto suave3 = [](float x) { x = lim(x); return x * x * (3 - 2 * x); };
+    std::vector<std::uint8_t> px(static_cast<size_t>(w) * h * 4);
+    std::uint32_t azar = 0x9E3779B9u;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float u = (x + .5f) / w, v = (y + .5f) / h, valle = (u - .52f) / .2f;
+            const C c = mez(izq, der, suave3((u - .2f) / .5f));
+            const float f = std::pow(1 - v, cae + .6f * std::exp(-valle * valle)) * .97f + .012f; // en medio cae antes
+            std::uint8_t* q = &px[(static_cast<size_t>(y) * w + x) * 4];
+            const float k[3] = {c.r, c.g, c.b};
+            for (int i = 0; i < 3; ++i) { // un grano de menos de un nivel: sin él, el degradado se ve en franjas
+                azar ^= azar << 13; azar ^= azar >> 17; azar ^= azar << 5;
+                q[i] = static_cast<std::uint8_t>(std::clamp(k[i] * f * 255 + (azar & 255) / 256.f, 0.f, 255.f));
+            }
+            q[3] = 255;
+        }
+    return px;
+}
+void tonoDeApp(const C* suyo, std::uint64_t id, float& tono, float& sat) {
+    if (suyo) {
+        float v;
+        aHsv(*suyo, tono, sat, v);
+        sat = std::clamp(sat * .8f, .45f, .68f);
+        return;
+    }
+    tono = static_cast<float>((id ^ (id >> 23)) * 2654435761ull % 360) / 360.f;
+    sat = .5f;
+}
+
 std::string claveOrden(const std::string& s) {
     static const std::pair<const char*, const char*> k[] = {{"á", "a"}, {"à", "a"}, {"ä", "a"}, {"â", "a"}, {"ã", "a"}, {"å", "a"}, {"ā", "a"}, {"Á", "a"}, {"À", "a"}, {"Ä", "a"}, {"Â", "a"}, {"Ã", "a"}, {"Å", "a"}, {"Ā", "a"},
         {"é", "e"}, {"è", "e"}, {"ë", "e"}, {"ê", "e"}, {"ē", "e"}, {"É", "e"}, {"È", "e"}, {"Ë", "e"}, {"Ê", "e"}, {"Ē", "e"}, {"í", "i"}, {"ì", "i"}, {"ï", "i"}, {"î", "i"}, {"ī", "i"}, {"Í", "i"}, {"Ì", "i"}, {"Ï", "i"}, {"Î", "i"}, {"Ī", "i"},
@@ -1481,11 +1513,11 @@ void Ui::dibujaTarjeta(Lienzo& l, int i, float abre) {
     const Tex al = vert && e.tipo != Tipo::Sistema ? con.soloAlta(e) : nullptr;
     const Tex mu = !al && e.tipo != Tipo::Juego ? con.mural(e) : nullptr;
     if (al) l.imagen(al, t.cara, rad, a * tenue);
-    else if (mu) { // su foto, con la placa de cristal al centro: encima va el glifo, o el icono de la app
+    else if (mu && (c || e.tipo == Tipo::Sistema)) { // su luz de color; encima va el glifo, o el icono de la app
         l.imagen(mu, t.cara, rad, a * tenue);
         if (e.tipo == Tipo::Homebrew && c) {
-            const float z = std::min(t.cara.w, t.cara.h) * .4f;
-            l.imagen(c, {t.cara.x + (t.cara.w - z) / 2, t.cara.y + (t.cara.h - z) / 2, z, z}, z * .22f, a * tenue);
+            const float z = std::min(t.cara.w, t.cara.h) * .56f;
+            l.imagen(c, {t.cara.x + (t.cara.w - z) / 2, t.cara.y + (t.cara.h - z) / 2, z, z}, z * .2f, a * tenue);
         }
     }
     else if (vert && c) { // sin carátula: su icono, sobre él mismo difuminado
@@ -1503,7 +1535,7 @@ void Ui::dibujaTarjeta(Lienzo& l, int i, float abre) {
     if (e.tipo == Tipo::Sistema) {
         const char* ic = e.accion == "album" ? "sis-album" : e.accion == "ajustes" ? "sis-ajustes" : e.accion == "usuarios" ? "sis-usuarios"
                        : e.accion == "controles" ? "sis-controles" : "sis-mii";
-        l.icono(ic, t.cara.x + t.cara.w / 2, t.cara.y + t.cara.h / 2, std::min(t.cara.w, t.cara.h) * (mu ? .34f : .4f), {1, 1, 1, a});
+        l.icono(ic, t.cara.x + t.cara.w / 2, t.cara.y + t.cara.h / 2, std::min(t.cara.w, t.cara.h) * .4f, {1, 1, 1, a});
     }
     if (D > .01f)
         if (const Tex al = con.alta(e)) l.imagen(al, t.cara, rad, D);

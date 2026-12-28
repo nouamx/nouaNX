@@ -177,13 +177,14 @@ private:
 };
 
 constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
-struct Sis { const char* accion; const char* nombre; const char* sub; std::uint32_t c[3]; };
+struct Sis { const char* accion; const char* nombre; const char* sub; float tono, sat; };
+constexpr int kLuz = 160; // la luz de una tarjeta: es un degradado, no necesita más
 constexpr Sis kSis[] = {
-    {"album", "Álbum", "Capturas y videos", {0x18324f, 0x2f6c93, 0x7cc9e8}},
-    {"ajustes", "Ajustes", "Configuración de la consola", {0x22262f, 0x4b5566, 0x9fb0c6}},
-    {"usuarios", "Usuarios", "Perfiles y amigos", {0x1d3d2c, 0x34784f, 0x8ad693}},
-    {"controles", "Controles", "Emparejar y ordenar", {0x4d1a24, 0xa53644, 0xff8484}},
-    {"mii", "Editor de Mii", "Crea y cambia tus Mii", {0x2b1a66, 0x5136b5, 0x8e6bff}},
+    {"album", "Álbum", "Capturas y videos", .57f, .58f},
+    {"ajustes", "Ajustes", "Configuración de la consola", .61f, .2f},
+    {"usuarios", "Usuarios", "Perfiles y amigos", .41f, .55f},
+    {"controles", "Controles", "Emparejar y ordenar", .97f, .6f},
+    {"mii", "Editor de Mii", "Crea y cambia tus Mii", .72f, .58f},
 };
 } // namespace
 
@@ -441,6 +442,11 @@ void NouaActivity::obrero(int i) {
         l.parcial = red.local && red.pidio;
         l.fallo = p.red && red.fallo;
         if (l.que == Icono && l.px.size() >= static_cast<std::size_t>(l.w) * l.h * 4 && l.w > 0) l.hayColor = coloresDe(l.px.data(), l.w, l.h, l.color);
+        if (l.que == Icono && p.g.homebrew) {
+            float tono, sat;
+            noua::tonoDeApp(l.hayColor ? l.color : nullptr, l.id, tono, sat);
+            l.luz = noua::luces(kLuz, kLuz, tono, sat);
+        }
         std::lock_guard<std::mutex> lk(m_mu);
         if (m_fin) break;
         if (l.parcial) { // se muestra lo que haya y se manda a buscar
@@ -497,12 +503,11 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
         }
     }
     if (!p.accion.empty()) {
-        for (int k = 0; const Sis& s : kSis) {
-            ++k;
+        for (const Sis& s : kSis) {
             if (p.accion != s.accion) continue;
             l.w = p.que == Paisaje ? 640 : 288;
             l.h = p.que == Paisaje ? 360 : 288;
-            l.px = paisajeSuave(l.w, l.h, s.c[0], s.c[1], s.c[2], k);
+            l.px = noua::luces(l.w, l.h, s.tono, s.sat, p.que == Paisaje);
         }
         return;
     }
@@ -542,6 +547,14 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
     }
     if (!nada) noHubo();
     l.px.clear();
+    if (p.g.homebrew) { // la misma luz que su tarjeta
+        const bool hay = icono(288) && coloresDe(l.px.data(), l.w, l.h, l.color);
+        float tono, sat;
+        noua::tonoDeApp(hay ? l.color : nullptr, p.g.id, tono, sat);
+        l.w = 640; l.h = 360;
+        l.px = noua::luces(l.w, l.h, tono, sat, true);
+        return;
+    }
     std::uint32_t t[3];
     icono(128);
     tonos(l.px, t);
@@ -645,44 +658,14 @@ Tex NouaActivity::paisaje(const Elem& e) {
     if (m_el.id == e.id && m_el.cual == Arte::Fondo && m_el.vista) return m_el.vista.get();
     return im.t.get();
 }
-// Las fotos de Dunas en Sistema y homebrew: apagadas por ahora (al volver, empaquetar.sh debe copiar recursos/fichas).
-constexpr bool kFotosDunas = false;
-Tex NouaActivity::mural(const Elem& e) {
-    if (!kFotosDunas || e.tipo == noua::Tipo::Juego || bib::g_minimo) return nullptr;
-    if (!m_muralPedido) {
-        m_muralPedido = true;
-        m_muralJob = std::async(std::launch::async, [] {
-            aparte();
-            std::vector<std::vector<std::uint8_t>> r(8);
-            for (int k = 0; k < 8; ++k) {
-                std::ifstream in(std::string(bib::kAssets) + "fichas/dunas/" + std::to_string(k) + ".jpg", std::ios::binary);
-                r[static_cast<size_t>(k)].assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-            }
-            return r;
-        });
-    }
-    if (listo(m_muralJob)) { // ya están: pasan a la GPU (512×512 cada una)
-        auto r = m_muralJob.get();
-        for (size_t k = 0; k < r.size(); ++k) {
-            std::vector<std::uint8_t> px;
-            int w = 0, h = 0;
-            if (!abrirImagen(r[k], px, w, h, 512)) continue;
-            auto t = std::make_unique<nxui::Texture>();
-            if (t->loadFromPixels(app().gpu(), app().renderer(), px.data(), w, h)) m_mural[k] = std::move(t);
-        }
-        app().requestRedraw();
-    }
-    int n = 0;
-    if (e.tipo == noua::Tipo::Sistema)
-        n = e.accion == "album" ? 0 : e.accion == "ajustes" ? 1 : e.accion == "usuarios" ? 2 : e.accion == "controles" ? 3 : 4;
-    else {
-        auto [i, nuevo] = m_sinMural.try_emplace(e.id, false);
-        if (nuevo)
-            if (const bib::Game* g = juego(e.id)) i->second = g->fullCard || bib::ownThumb(*g);
-        if (i->second) return nullptr;
-        n = static_cast<int>((e.id ^ (e.id >> 29)) % 8);
-    }
-    return m_mural[n].get();
+Tex NouaActivity::mural(const Elem& e) { // en Sistema, la imagen ya es su luz; el homebrew la recibe junto con su icono
+    if (e.tipo != noua::Tipo::Homebrew) return nullptr;
+    const auto a = m_arte.find(e.id);
+    if (a == m_arte.end() || !a->second.luz) return nullptr;
+    auto [i, nuevo] = m_sinMural.try_emplace(e.id, false);
+    if (nuevo)
+        if (const bib::Game* g = juego(e.id)) i->second = g->fullCard || bib::ownThumb(*g);
+    return i->second ? nullptr : a->second.luz.get();
 }
 bool NouaActivity::colores(const Elem& e, C out[2]) {
     const auto i = m_arte.find(e.id);
@@ -741,6 +724,10 @@ void NouaActivity::recibir() {
         if (l.fallo) { // el servidor no contestó: se queda lo que hay y se intenta después
             im.reintenta = m_t + 65.f;
             if (im.t || l.px.empty()) continue;
+        }
+        if (!l.luz.empty()) {
+            auto z = std::make_unique<nxui::Texture>();
+            if (z->loadFromPixels(app().gpu(), app().renderer(), l.luz.data(), kLuz, kLuz)) { soltar(std::move(m_arte[l.id].luz)); m_arte[l.id].luz = std::move(z); }
         }
         if (l.que == Icono && !l.px.empty()) { Artes& a = m_arte[l.id]; a.hayColor = l.hayColor; a.color[0] = l.color[0]; a.color[1] = l.color[1]; }
         auto t = std::make_unique<nxui::Texture>();
