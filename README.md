@@ -32,7 +32,7 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
   gusten, de SteamGridDB (con tu clave) o tuyos. Si no eliges carátula, nouaNX busca una por ti.
 - **Temas:** transparente, claro, oscuro, automático según la hora, adaptativo al juego o con tu propio color.
 - **Fondos:** la imagen de cada juego o una foto tuya, desde el Álbum o la tarjeta SD.
-- **Tarjetas:** horizontales, con la imagen del juego de fondo a la vista, o verticales, con la carátula completa.
+- **Tarjetas:** horizontales, con una grande y las demás cuadradas, o verticales, con la carátula completa.
 - **Pantalla de bloqueo:** luces suaves, tu foto, el juego en pausa o el color del tema.
 - **Botón −:** abre lo que tú elijas, sea un juego, un homebrew o una app del sistema.
 - **Sonidos:** dos paquetes incluidos, y puedes agregar los tuyos.
