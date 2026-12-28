@@ -361,6 +361,7 @@ void NouaActivity::onDestroy() {
     m_luz.poner(noua::Luz::Apagada); // la luz solo se ve en el inicio y el bloqueo: nunca en un juego ni en un homebrew
     bib::g_cutDownloads = true;
     m_otaCorta = m_fotosCorta = true;
+    if (m_gal.b) m_gal.b->corta = true;
     {
         std::lock_guard<std::mutex> lk(m_mu);
         m_fin = true;
@@ -370,7 +371,7 @@ void NouaActivity::onDestroy() {
     for (auto& h : m_hilos)
         if (h.joinable()) h.join();
     auto espera = [](auto& f) { if (f.valid()) f.wait(); };
-    espera(m_listasJob); espera(m_tiemposJob); espera(m_usuariosJob); espera(m_rapidoJob); espera(m_borraJob); espera(m_el.trabajo); espera(m_guarda); espera(m_otaJob); espera(m_otaLimpia);
+    espera(m_listasJob); espera(m_tiemposJob); espera(m_usuariosJob); espera(m_rapidoJob); espera(m_borraJob); for (auto& f : m_galJobs) espera(f); espera(m_guarda); espera(m_otaJob); espera(m_otaLimpia);
     if (m_bt) bluetooth::Finalize();
     bib::g_cutDownloads = false; // (puede seguir otra pantalla en este proceso)
     app().gpu().waitIdle();
@@ -489,7 +490,7 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
         }
         return;
     }
-    const std::string guardada = p.que == Icono ? std::string() : bib::shownPath(p.g.id, std::string(p.que == Alta ? "noua-a" : "noua-f") + (m_clave.empty() ? "" : "k"));
+    const std::string guardada = p.que == Icono || bib::redHilo().original ? std::string() : bib::shownPath(p.g.id, std::string(p.que == Alta ? "noua-a" : "noua-f") + (m_clave.empty() ? "" : "k"));
     bib::ArtKind k = bib::ArtKind::Icon;
     if (!guardada.empty() && bib::readShown(guardada, l.px, l.w, l.h, k)) return;
     const auto& red = bib::redHilo();
@@ -510,7 +511,7 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
             const auto d = bib::cardArt(mira, m_clave, true, k);
             if (red.local && red.pidio) return; // falta buscarla
             if ((k == bib::ArtKind::Grid || k == bib::ArtKind::Box) && abrirImagen(d, l.px, l.w, l.h, 500)) {
-                bib::writeShown(guardada, l.px, l.w, l.h, k);
+                if (!guardada.empty()) bib::writeShown(guardada, l.px, l.w, l.h, k);
                 return;
             }
             noHubo();
@@ -520,7 +521,7 @@ void NouaActivity::hacer(const Pedido& p, Llegada& l) {
     }
     const auto d = nada ? std::vector<std::uint8_t>{} : bib::backgroundArt(mira, m_clave, k);
     if (!(red.local && red.pidio) && k != bib::ArtKind::Icon && k != bib::ArtKind::Box && abrirImagen(d, l.px, l.w, l.h, 1280) && l.w > l.h) {
-        bib::writeShown(guardada, l.px, l.w, l.h, k);
+        if (!guardada.empty()) bib::writeShown(guardada, l.px, l.w, l.h, k);
         return;
     }
     if (!nada) noHubo();
@@ -610,23 +611,23 @@ NouaActivity::Imagen& NouaActivity::pedir(const Elem& e, Que q) {
 }
 Tex NouaActivity::cuadrada(const Elem& e) {
     const auto& im = pedir(e, Icono);
-    if (m_el.id == e.id && m_el.cual == Arte::Miniatura && m_el.vista) return m_el.vista.get();
+    if (const Tex t = previa(e, Arte::Miniatura)) return t;
     return im.t.get();
 }
 Tex NouaActivity::alta(const Elem& e) {
     const auto& im = pedir(e, Alta);
-    if (m_el.id == e.id && m_el.cual == Arte::Caratula && m_el.vista) return m_el.vista.get();
+    if (const Tex t = previa(e, Arte::Caratula)) return t;
     return im.t ? im.t.get() : pedir(e, Icono).t.get();
 }
 Tex NouaActivity::soloAlta(const Elem& e) {
     const auto& im = pedir(e, Alta);
-    if (m_el.id == e.id && m_el.cual == Arte::Caratula && m_el.vista) return m_el.vista.get();
+    if (const Tex t = previa(e, Arte::Caratula)) return t;
     return im.t.get();
 }
 Tex NouaActivity::paisaje(const Elem& e) {
     if (e.tipo == Tipo::Coleccion) { const auto& v = deColeccion(e); return v.empty() ? nullptr : paisaje(v[0]); } // la de su primer juego
     const auto& im = pedir(e, Paisaje);
-    if (m_el.id == e.id && m_el.cual == Arte::Fondo && m_el.vista) return m_el.vista.get();
+    if (const Tex t = previa(e, Arte::Fondo)) return t;
     return im.t.get();
 }
 bool NouaActivity::colores(const Elem& e, C out[2]) {
@@ -1028,87 +1029,192 @@ void NouaActivity::hbConJuego(const std::string& ruta, const std::string& nombre
 
 // ---------------------------------------------------------------- opciones de una tarjeta
 
-void NouaActivity::nuevaEleccion(const Elem& e, Arte q) {
-    if (m_el.trabajo.valid()) m_el.trabajo.wait();
-    soltar(std::move(m_el.vista));
-    m_el = {};
-    m_el.id = e.id;
-    m_el.cual = q;
+Tex NouaActivity::previa(const Elem& e, Arte q) const {
+    if (m_gal.id != e.id || !e.id) return nullptr;
+    const Renglon& r = m_gal.r[static_cast<int>(q)];
+    return r.previa < 0 ? nullptr : r.previa == 0 ? r.original.get() : r.t[static_cast<std::size_t>(r.previa - 1)].get();
+}
+void NouaActivity::soltarImagenes() {
+    if (m_gal.b) m_gal.b->corta = true;
+    for (Renglon& r : m_gal.r) {
+        soltar(std::move(r.original));
+        for (auto& t : r.t) soltar(std::move(t));
+    }
+    m_gal = {};
+}
+bool NouaActivity::abrirImagenes(const Elem& e) { // las tres listas a la vez
+    if (m_gal.id == e.id && m_gal.b) return true;
+    const bool falta = std::any_of(std::begin(m_gal.r), std::end(m_gal.r), [](const Renglon& r) { return r.sucia; });
+    if (m_guarda.valid() || falta) { m_ui.aviso("Espera a que se guarde la imagen"); return false; }
     const Game* g = juego(e.id);
-    if (!g) return;
-    m_el.trabajo = std::async(std::launch::async, [g = bib::forLookup(*g), clave = m_clave, q] {
+    if (!g) return false;
+    soltarImagenes();
+    m_gal.id = e.id;
+    m_gal.b = std::make_shared<Buzon>();
+    const std::string k = llave(*g);
+    const bool propia[3] = {m_aj.miniaturas.count(k) > 0, m_aj.caratulas.count(k) > 0, bib::fondoElegido(e.id)};
+    for (int q = 0; q < 3; ++q) m_gal.r[q].elegida = propia[q] ? -1 : 0;
+    // Las tuyas (noua_nx/imagenes) son las mismas en los tres renglones: se abren una vez
+    const auto mias = std::make_shared<std::shared_future<std::vector<bib::TitleChoice>>>(std::async(std::launch::async, [] {
         aparte();
-        std::vector<bib::TitleChoice> r;
-        try {
-            r = bib::myPictures(8);
-            auto v = q == Arte::Fondo ? bib::heroChoices(g, clave, 11) : q == Arte::Caratula ? bib::coverChoices(g, clave, 15) : bib::thumbChoices(g, clave);
-            r.insert(r.end(), std::make_move_iterator(v.begin()), std::make_move_iterator(v.end()));
-        } catch (const std::exception&) {
+        std::vector<bib::TitleChoice> v;
+        try { v = bib::myPictures(8); } catch (const std::exception&) {}
+        bib::threadDone();
+        return v;
+    }).share());
+    for (int q = 0; q < 3; ++q)
+        m_galJobs.push_back(std::async(std::launch::async, [this, q, b = m_gal.b, g = *g, mias, clave = m_clave] {
+            aparte();
+            auto manda = [&](bib::TitleChoice&& c, bool original) {
+                if (b->corta) return false;
+                std::lock_guard<std::mutex> lk(b->mu);
+                b->v.push_back({q, original, std::move(c)});
+                return true;
+            };
+            try {
+                Llegada l;
+                auto& red = bib::redHilo();
+                red.original = true;
+                hacer({g, static_cast<Que>(q), false, 0, g.action, false}, l);
+                if (l.px.empty() && q == Alta) hacer({g, Icono, false, 0, g.action, false}, l); // sin carátula se ve su icono
+                red.original = false;
+                if (!l.px.empty() && l.w > 0) {
+                    bib::TitleChoice c;
+                    c.rgba = std::move(l.px);
+                    c.w = l.w; c.h = l.h;
+                    bib::scaleDown(c.rgba, c.w, c.h, q == Paisaje ? 320 : 200);
+                    manda(std::move(c), true);
+                }
+                bool sigue = true;
+                for (const auto& c : mias->get()) if (sigue) sigue = manda(bib::TitleChoice(c), false);
+                const bib::Recibe f = [&](bib::TitleChoice&& c) { return manda(std::move(c), false); };
+                const Game mira = bib::forLookup(g);
+                if (!sigue || b->corta) {}
+                else if (q == Paisaje) bib::heroChoices(mira, clave, 15, {}, f);
+                else if (q == Alta) bib::coverChoices(mira, clave, 20, {}, f);
+                else bib::thumbChoices(mira, clave, 20, f);
+            } catch (const std::exception&) {
+            }
+            bib::redHilo().original = false;
+            b->listo[q] = true;
+            bib::threadDone();
+        }));
+    return true;
+}
+noua::Galeria NouaActivity::imagenes(const Elem& e, Arte q) {
+    noua::Galeria g;
+    if (m_gal.id != e.id || !m_gal.b) return g;
+    const Renglon& r = m_gal.r[static_cast<int>(q)];
+    g.v.reserve(r.t.size() + 1);
+    g.v.push_back(r.original.get());
+    for (const auto& t : r.t) g.v.push_back(t.get());
+    g.elegida = r.elegida;
+    g.buscando = !m_gal.b->listo[static_cast<int>(q)];
+    if (r.t.empty() && !g.buscando) g.nada = m_clave.empty() ? kClaveFalta : !m_red ? "No hay conexión a internet" : "SteamGridDB no tiene otras para este";
+    return g;
+}
+void NouaActivity::elegirImagen(const Elem& e, Arte q, int i) {
+    if (m_gal.id != e.id) return;
+    Renglon& r = m_gal.r[static_cast<int>(q)];
+    if (i == r.elegida || i < 0 || i > static_cast<int>(r.v.size())) return;
+    if (!r.sucia) r.antes = r.elegida;
+    r.elegida = i;
+    r.previa = i;
+    r.sucia = true;
+    guardarImagen();
+}
+void NouaActivity::guardarImagen() { // de una en una
+    if (m_guarda.valid()) return;
+    for (int n = 0; n < 3; ++n) {
+        Renglon& r = m_gal.r[n];
+        if (!r.sucia) continue;
+        r.sucia = false;
+        const Game* g = juego(m_gal.id);
+        if (!g) continue;
+        const Arte q = static_cast<Arte>(n);
+        const bool original = r.elegida == 0;
+        bib::TitleChoice c;
+        if (!original) { const auto& v = r.v[static_cast<std::size_t>(r.elegida - 1)]; c.url = v.url; c.file = v.file; }
+        m_guardaId = g->id;
+        m_guardaCual = q;
+        m_guardaDe = c.file.empty() ? c.url : c.file;
+        m_guarda = std::async(std::launch::async, [g = *g, c, original, q] {
+            aparte();
+            const auto* p = original ? nullptr : &c;
+            bool ok = false;
+            try { ok = q == Arte::Fondo ? bib::chooseHeroArt(g, p) : q == Arte::Caratula ? bib::chooseCoverArt(g, p) : bib::chooseThumbArt(g, p); } catch (const std::exception&) {}
+            bib::forgetShown(g.id);
+            std::error_code ec;
+            for (const char* s : {"noua-a", "noua-ak", "noua-f", "noua-fk"}) std::filesystem::remove(bib::shownPath(g.id, s), ec);
+            bib::threadDone();
+            return ok;
+        });
+        return;
+    }
+}
+void NouaActivity::pasoImagenes() {
+    std::erase_if(m_galJobs, [](std::future<void>& f) { return listo(f); });
+    if (m_gal.b) { // hasta dos por cuadro, que no se atore la pantalla
+        for (int k = 0; k < 2; ++k) {
+            Buzon::Carta c;
+            {
+                std::lock_guard<std::mutex> lk(m_gal.b->mu);
+                if (m_gal.b->v.empty()) break;
+                c = std::move(m_gal.b->v.front());
+                m_gal.b->v.erase(m_gal.b->v.begin());
+            }
+            app().requestRedraw();
+            auto t = std::make_unique<nxui::Texture>();
+            if (c.c.rgba.empty() || !t->loadFromPixels(app().gpu(), app().renderer(), c.c.rgba.data(), c.c.w, c.c.h)) continue;
+            Renglon& r = m_gal.r[c.q];
+            if (c.original) { r.original = std::move(t); continue; }
+            c.c.rgba = {};
+            r.v.push_back(std::move(c.c));
+            r.t.push_back(std::move(t));
+            if (r.elegida < 0) // ¿es la que ya tenía?
+                if (const Game* g = juego(m_gal.id))
+                    if (const auto i = m_aj.imagenes.find(llave(*g) + "|" + std::to_string(c.q)); i != m_aj.imagenes.end() && !i->second.empty() && (i->second == r.v.back().url || i->second == r.v.back().file))
+                        r.elegida = static_cast<int>(r.v.size());
         }
-        bib::threadDone();
-        return r;
-    });
-}
-void NouaActivity::apariencia(const Elem& e, Arte q, int d) { // d = 0: solo busca qué hay
-    if (m_el.id != e.id || m_el.cual != q) {
-        if (m_guarda.valid()) { m_ui.aviso("Espera a que se guarde la imagen"); return; }
-        aplicarEleccion();
-        nuevaEleccion(e, q);
     }
-    if (!m_el.lista) { m_el.pide = d ? d : m_el.pide; return; }
-    if (!d) return;
-    const int n = static_cast<int>(m_el.v.size()) + 1;
-    if (n == 1) { m_ui.aviso(m_clave.empty() ? kClaveFalta : "SteamGridDB no tiene otras para este"); return; }
-    m_el.i = (m_el.i + d + n) % n;
-    m_el.sucia = true;
-    m_el.espera = .9f;
-    soltar(std::move(m_el.vista));
-    if (m_el.i > 0) {
-        const auto& c = m_el.v[static_cast<std::size_t>(m_el.i - 1)];
-        auto t = std::make_unique<nxui::Texture>();
-        if (!c.rgba.empty() && t->loadFromPixels(app().gpu(), app().renderer(), c.rgba.data(), c.w, c.h)) m_el.vista = std::move(t);
+    if (listo(m_guarda)) {
+        const bool ok = m_guarda.get();
+        const int q = static_cast<int>(m_guardaCual);
+        Renglon* r = m_gal.id == m_guardaId ? &m_gal.r[q] : nullptr;
+        app().requestRedraw();
+        if (const Game* g = juego(m_guardaId); g && ok) {
+            const std::string k = llave(*g);
+            const bool original = m_guardaDe.empty();
+            if (q < 2) { auto& m = q == 1 ? m_aj.caratulas : m_aj.miniaturas; if (original) m.erase(k); else m.insert(k); }
+            if (original) m_aj.imagenes.erase(k + "|" + std::to_string(q)); else m_aj.imagenes[k + "|" + std::to_string(q)] = m_guardaDe;
+            m_aj.guardar();
+        }
+        if (ok) { olvidar(m_guardaId, que(m_guardaCual)); if (r) r->antes = r->sucia ? r->antes : r->elegida; }
+        else {
+            m_ui.aviso("No se pudo guardar esa imagen");
+            if (r && !r->sucia) { r->elegida = r->antes; r->previa = -1; }
+        }
     }
-}
-std::string NouaActivity::aparienciaTexto(const Elem& e, Arte q) {
-    if (m_el.id != e.id || m_el.cual != q) {
-        const Game* g = juego(e.id);
-        return g && q != Arte::Fondo && (q == Arte::Caratula ? m_aj.caratulas : m_aj.miniaturas).count(llave(*g)) ? "Elegida" : "Actual";
+    guardarImagen();
+    if (!m_gal.id) return;
+    bool falta = m_guarda.valid();
+    for (int q = 0; q < 3; ++q) {
+        Renglon& r = m_gal.r[q];
+        if (r.previa >= 0 && !r.sucia && !(m_guarda.valid() && static_cast<int>(m_guardaCual) == q)) {
+            const Imagen& im = m_arte[m_gal.id].i[q];
+            if ((im.t && !im.pedida) || im.fallos >= 3) { r.previa = -1; app().requestRedraw(); } // ya está la buena
+        }
+        falta |= r.sucia || (q == Icono && r.previa >= 0); // (la miniatura se carga al volver a verla)
     }
-    if (!m_el.lista) return "Buscando…";
-    return m_el.i ? std::to_string(m_el.i) + " de " + std::to_string(m_el.v.size()) : "Original";
+    if (!m_ui.enOpciones() && !falta) soltarImagenes();
 }
-void NouaActivity::aplicarEleccion() { // la que se ve pasa a ser la suya
-    if (!m_el.sucia || m_guarda.valid()) return;
-    const Game* g = juego(m_el.id);
-    m_el.sucia = false;
-    if (!g) return;
-    const bool original = m_el.i == 0;
-    const Arte q = m_el.cual;
-    bib::TitleChoice c;
-    if (!original) { c = m_el.v[static_cast<std::size_t>(m_el.i - 1)]; c.rgba.clear(); }
-    if (q != Arte::Fondo) { auto& m = q == Arte::Caratula ? m_aj.caratulas : m_aj.miniaturas; original ? m.erase(llave(*g)) : m.insert(llave(*g)).second; m_aj.guardar(); }
-    m_guardaId = g->id;
-    m_guardaCual = q;
-    m_guarda = std::async(std::launch::async, [g = *g, c, original, q] {
-        aparte();
-        const auto* p = original ? nullptr : &c;
-        bool ok = false;
-        try { ok = q == Arte::Fondo ? bib::chooseHeroArt(g, p) : q == Arte::Caratula ? bib::chooseCoverArt(g, p) : bib::chooseThumbArt(g, p); } catch (const std::exception&) {}
-        bib::forgetShown(g.id);
-        std::error_code ec;
-        for (const char* s : {"noua-a", "noua-ak", "noua-f", "noua-fk"}) std::filesystem::remove(bib::shownPath(g.id, s), ec);
-        bib::threadDone();
-        return ok;
-    });
-}
-void NouaActivity::finOpciones(const Elem&) { aplicarEleccion(); }
+void NouaActivity::finOpciones(const Elem&) { guardarImagen(); }
 void NouaActivity::restablecer(const Elem& e) {
     if (m_guarda.valid()) { m_ui.aviso("Espera a que se guarde la imagen"); return; }
     const Game* g = juego(e.id);
     if (!g) return;
-    if (m_el.trabajo.valid()) m_el.trabajo.wait();
-    soltar(std::move(m_el.vista));
-    m_el = {};
+    soltarImagenes();
+    for (const char* q : {"|0", "|1", "|2"}) m_aj.imagenes.erase(llave(*g) + q);
     m_aj.caratulas.erase(llave(*g));
     m_aj.miniaturas.erase(llave(*g));
     m_aj.guardar();
@@ -1165,6 +1271,11 @@ void NouaActivity::ocultar(const Elem& e) {
     m_aj.guardar();
     m_repasa = true; // se va de la lista al cerrar sus opciones
     publicar();
+}
+void NouaActivity::finTutorial() {
+    if (m_aj.tutorial) return;
+    m_aj.tutorial = true;
+    m_aj.guardar();
 }
 void NouaActivity::desbloqueada() { // se suspendió jugando: de vuelta al juego
     m_tocaDiaria = true; // el primer desbloqueo del día busca actualización
@@ -1920,6 +2031,7 @@ void NouaActivity::ajBotones() {
         m_aj.guardar();
         m_ui.aviso(m_aj.luzHome ? "La luz de HOME avisará de las actualizaciones" : "La luz de HOME se queda apagada");
     });
+    f.accion("Ver el tutorial", [this] { m_ui.tutorial(); }, "Un recorrido corto por la interfaz").separa = true;
     m_ui.abrirPanel("Botones y accesos", std::move(f.r), false, [this] { ajustes(); });
 }
 
@@ -3094,27 +3206,9 @@ void NouaActivity::onUpdate(float dt) {
             m_ui.aviso(m_borraNombre + " se borró");
         }
     }
-    if (listo(m_el.trabajo)) {
-        m_el.v = m_el.trabajo.get();
-        m_el.lista = true;
-        if (m_el.pide && m_ui.enOpciones()) // ya habían pulsado una flecha
-            if (const Elem* e = m_ui.actual(); e && e->id == m_el.id) apariencia(*e, m_el.cual, m_el.pide);
-        m_el.pide = 0;
-        app().requestRedraw();
-    }
-    if (m_el.sucia && (m_el.espera -= dt) <= 0) aplicarEleccion();
-    if (listo(m_guarda)) {
-        const bool ok = m_guarda.get();
-        if (!ok) m_ui.aviso("No se pudo guardar esa imagen");
-        const bool sigue = m_el.id == m_guardaId && m_el.cual == m_guardaCual && m_el.sucia; // ya va por otra
-        if (!sigue) {
-            olvidar(m_guardaId, que(m_guardaCual));
-        }
-    }
-    if (!m_ui.enOpciones() && m_el.id && !m_guarda.valid() && !m_el.sucia && !m_el.trabajo.valid()) {
-        const Imagen& im = m_arte[m_el.id].i[que(m_el.cual)];
-        if (!im.pedida) { soltar(std::move(m_el.vista)); m_el = {}; } // ya está la definitiva
-    }
+    pasoImagenes();
+    if (!m_aj.tutorial && m_t > 1.5f && calma && !bib::g_minimo && !bib::g_safeStart && !m_ui.enTutorial() && m_ui.rAbreRapido() && !m_ui.enOpciones()
+        && m_listasEn < 0 && !m_listasJob.valid() && !m_lanzador.suspendedTitleId()) m_ui.tutorial(); // la primera vez, ya sin bloqueo y con los juegos en su lugar
     recibir();
     if (cruza(std::floor(m_t))) limpiar();
     entradas(dt);

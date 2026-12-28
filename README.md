@@ -19,6 +19,7 @@ Hecho y probado en una Switch Lite con sistema 23.0.1 y Atmosphère 1.12.1.
 
 ## Qué trae
 
+- Un tutorial corto la primera vez; se repite en Ajustes > Botones y accesos.
 - Juegos, homebrew y apps del sistema en tres pestañas, con miniatura, carátula y fondo que puedes cambiar
   (de SteamGridDB, GameTDB o tus propias imágenes).
 - Tiempo de juego.

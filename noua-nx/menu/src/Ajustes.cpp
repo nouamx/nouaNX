@@ -12,6 +12,7 @@ using nlohmann::json;
 template <class T> void toma(const json& j, const char* k, T& v) { // una clave dañada no pierde las demás
     try { if (const auto i = j.find(k); i != j.end()) v = i->get<T>(); } catch (const std::exception&) {}
 }
+std::string foto_(const json& j) { std::string f; toma(j, "foto", f); return f; }
 json leer(const std::string& f) {
     std::ifstream in(f);
     if (!in) return nullptr;
@@ -59,12 +60,15 @@ bool Ajustes::cargar() {
     if (tema < 0 || (tema > 3 && (tema < 10 || tema > 12))) tema = 1;
     matiz = std::clamp(matiz, 0, 359); saturacion = std::clamp(saturacion, 0, 100); brillo = std::clamp(brillo, 0, 100);
     toma(j, "vistaBloqueo", vistaBloqueo);
-    vistaBloqueo = std::clamp(vistaBloqueo, 0, 3);
+    vistaBloqueo = std::clamp(vistaBloqueo, 0, 4);
+    if (vistaBloqueo == 3 && foto_(j).empty()) vistaBloqueo = 4; // hasta la 1.8.84, las luces se leían como la foto
+    tutorial = true; // quien ya usaba nouaNX no lo necesita al actualizar
+    toma(j, "tutorial", tutorial);
     toma(j, "bloqueo", bloqueo); toma(j, "movimiento", movimiento); toma(j, "reloj24", reloj24); toma(j, "ampm", ampm); toma(j, "soloBloquea", soloBloquea); toma(j, "foto", foto); toma(j, "fondoNoua", fondoNoua); toma(j, "luzHome", luzHome); toma(j, "ultimaBusqueda", ultimaBusqueda); toma(j, "fallosBusqueda", fallosBusqueda); toma(j, "fotoInicio", fotoInicio); toma(j, "sonidos", sonidos);
     toma(j, "tocarDesbloquea", tocarDesbloquea); toma(j, "tiempoBloqueo", tiempoBloqueo); tiempoBloqueo = std::clamp(tiempoBloqueo, 0, 6);
     toma(j, "verTiempo", verTiempo); toma(j, "vistaInicio", vistaInicio); vistaInicio = std::clamp(vistaInicio, 0, 1);
     toma(j, "clave", clave); toma(j, "usuario", usuario); toma(j, "uid", uid); toma(j, "nombres", nombres);
-    toma(j, "alfabetico", alfabetico); toma(j, "fijos", fijos); toma(j, "caratulas", caratulas); toma(j, "enJuegos", enJuegos); toma(j, "ocultos", ocultos); toma(j, "rapido", rapido); toma(j, "rapidoBoton", rapidoBoton); toma(j, "rapidoOrden", rapidoOrden); toma(j, "alfabeticoHb", alfabeticoHb); toma(j, "menos", menos); toma(j, "menosNombre", menosNombre);
+    toma(j, "alfabetico", alfabetico); toma(j, "fijos", fijos); toma(j, "caratulas", caratulas); toma(j, "enJuegos", enJuegos); toma(j, "imagenes", imagenes); toma(j, "ocultos", ocultos); toma(j, "rapido", rapido); toma(j, "rapidoBoton", rapidoBoton); toma(j, "rapidoOrden", rapidoOrden); toma(j, "alfabeticoHb", alfabeticoHb); toma(j, "menos", menos); toma(j, "menosNombre", menosNombre);
     toma(j, "ultimo", ultimo); toma(j, "hbRuta", hbRuta); toma(j, "hbPrestado", hbPrestado); toma(j, "huellaNro", huellaNro);
     toma(j, "listas", listas); toma(j, "fuente", fuente); toma(j, "sonido", sonido);
     toma(j, "musica", musica); toma(j, "volMusica", volMusica); toma(j, "musicaPista", musicaPista); toma(j, "musicaSeg", musicaSeg); toma(j, "musicaPausa", musicaPausa); toma(j, "idioma", idioma); toma(j, "desarrollador", desarrollador);
@@ -80,8 +84,8 @@ void Ajustes::guardar() const {
     if (soloLectura) return;
     const json j = {{"tema", tema}, {"matiz", matiz}, {"saturacion", saturacion}, {"brillo", brillo}, {"bloqueo", bloqueo}, {"soloBloquea", soloBloquea}, {"foto", foto}, {"fondoNoua", fondoNoua}, {"luzHome", luzHome}, {"ultimaBusqueda", ultimaBusqueda}, {"fallosBusqueda", fallosBusqueda}, {"fotoInicio", fotoInicio}, {"vistaBloqueo", vistaBloqueo}, {"movimiento", movimiento}, {"reloj24", reloj24}, {"ampm", ampm}, {"sonidos", sonidos},
         {"clave", clave}, {"usuario", usuario}, {"uid", uid}, {"nombres", nombres}, {"fijos", fijos}, {"miniaturas", miniaturas}, {"caratulas", caratulas}, {"alfabetico", alfabetico},
-        {"enJuegos", enJuegos}, {"ocultos", ocultos}, {"rapido", rapido}, {"rapidoBoton", rapidoBoton}, {"rapidoOrden", rapidoOrden}, {"alfabeticoHb", alfabeticoHb}, {"menos", menos}, {"menosNombre", menosNombre}, {"ultimo", ultimo}, {"hbRuta", hbRuta}, {"hbPrestado", hbPrestado}, {"huellaNro", huellaNro},
-        {"listas", listas}, {"fuente", fuente}, {"sonido", sonido}, {"musica", musica}, {"volMusica", volMusica}, {"musicaPista", musicaPista}, {"musicaSeg", musicaSeg}, {"musicaPausa", musicaPausa}, {"sinPestana", sinPestana}, {"principal", principal}, {"ordenPestana", ordenPestana}, {"colecciones", colecciones}, {"enColeccion", enColeccion}, {"idioma", idioma}, {"desarrollador", desarrollador}, {"tocarDesbloquea", tocarDesbloquea}, {"tiempoBloqueo", tiempoBloqueo}, {"vistaInicio", vistaInicio}, {"verTiempo", verTiempo}};
+        {"enJuegos", enJuegos}, {"imagenes", imagenes}, {"ocultos", ocultos}, {"rapido", rapido}, {"rapidoBoton", rapidoBoton}, {"rapidoOrden", rapidoOrden}, {"alfabeticoHb", alfabeticoHb}, {"menos", menos}, {"menosNombre", menosNombre}, {"ultimo", ultimo}, {"hbRuta", hbRuta}, {"hbPrestado", hbPrestado}, {"huellaNro", huellaNro},
+        {"listas", listas}, {"fuente", fuente}, {"sonido", sonido}, {"musica", musica}, {"volMusica", volMusica}, {"musicaPista", musicaPista}, {"musicaSeg", musicaSeg}, {"musicaPausa", musicaPausa}, {"sinPestana", sinPestana}, {"principal", principal}, {"ordenPestana", ordenPestana}, {"colecciones", colecciones}, {"enColeccion", enColeccion}, {"idioma", idioma}, {"desarrollador", desarrollador}, {"tutorial", tutorial}, {"tocarDesbloquea", tocarDesbloquea}, {"tiempoBloqueo", tiempoBloqueo}, {"vistaInicio", vistaInicio}, {"verTiempo", verTiempo}};
     writeLater(kAjustes, j.dump(2, ' ', false, json::error_handler_t::replace));
 }
 

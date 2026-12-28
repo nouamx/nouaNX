@@ -1,5 +1,19 @@
-nouaNX 1.8.84
+nouaNX 1.8.87
 Pantalla de inicio propia para Nintendo Switch (hecha para sistema 23.0.1 y Atmosphere 1.12.1).
+
+NOVEDADES DE 1.8.87
+- En el tutorial, B vuelve al paso anterior y HOME lo termina.
+- El tutorial también explica que el botón − se puede personalizar.
+
+NOVEDADES DE 1.8.86
+- El tutorial enseña mejor que Ajustes se abre manteniendo presionado R.
+
+NOVEDADES DE 1.8.85
+- Tutorial corto para aprender a usar nouaNX. Sale la primera vez que se instala y se repite cuando quieras en
+  Ajustes > Botones y accesos > Ver el tutorial.
+- En las opciones de un juego (+), "Cambiar imágenes" muestra todas las disponibles en tres renglones: miniatura,
+  carátula y fondo. A usa la elegida al momento y B vuelve a las opciones.
+- Corregido: el fondo Luces de noua de la pantalla de bloqueo se cambiaba a Tu foto al reiniciar.
 
 NOVEDADES DE 1.8.84
 - El fondo Luces de noua de la pantalla de bloqueo ahora es en escala de grises.

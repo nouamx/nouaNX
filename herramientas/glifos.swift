@@ -135,4 +135,15 @@ dibuja("cartucho-falta") { c in
     aire(c, raya, 22)
     c.setLineWidth(8); c.addPath(raya); c.strokePath()
 }
+
+// La casa del botón HOME: maciza, con su puerta, para verse bien en pequeño
+dibuja("casa") { c in
+    let p = CGMutablePath()
+    p.move(to: pt(50, 18)); p.addLine(to: pt(88, 51)); p.addLine(to: pt(76, 51)); p.addLine(to: pt(76, 83))
+    p.addLine(to: pt(24, 83)); p.addLine(to: pt(24, 51)); p.addLine(to: pt(12, 51)); p.closeSubpath()
+    c.setLineWidth(8); c.addPath(p); c.drawPath(using: .fillStroke)
+    let puerta = CGMutablePath()
+    puerta.addPath(CGPath(roundedRect: CGRect(x: 41, y: 8, width: 18, height: 32), cornerWidth: 4, cornerHeight: 4, transform: nil))
+    aire(c, puerta, 0.5)
+}
 print("ok")

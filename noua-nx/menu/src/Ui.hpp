@@ -63,6 +63,12 @@ C deHsv(float h, float s, float v);                                           //
 void aHsv(C c, float& h, float& s, float& v);
 bool coloresDe(const std::uint8_t* rgba, int w, int h, C out[2]);             // los dos que dominan; false: no tiene color
 struct Ficha { std::string version, tam, lugar; };
+struct Galeria { // las imágenes que puede llevar una tarjeta en un lugar (miniatura, carátula o fondo)
+    std::vector<Tex> v;           // la primera es la original; nullptr: viene en camino
+    int elegida = -1;             // la que usa ahora; -1: no se sabe cuál es
+    bool buscando = false;        // todavía pueden llegar más
+    std::string nada;             // por qué no hay más que la original
+};
 struct Usuario { std::string nombre; Tex foto = nullptr; };
 struct Estado {
     std::string hora, fecha, bateria;
@@ -121,8 +127,9 @@ public:
     virtual std::string nombreMenos() = 0;    // lo que eligió
     virtual std::string puedeAbrir(const Elem& e) = 0;    // "" = sí; si no, por qué no
     // Opciones de una tarjeta
-    virtual void apariencia(const Elem& e, Arte q, int d) = 0;
-    virtual std::string aparienciaTexto(const Elem& e, Arte q) = 0;
+    virtual bool abrirImagenes(const Elem& e) = 0;        // empieza a buscarlas; false: ahora no se puede
+    virtual Galeria imagenes(const Elem& e, Arte q) = 0;
+    virtual void elegirImagen(const Elem& e, Arte q, int i) = 0; // 0: la original
     virtual void restablecer(const Elem& e) = 0;
     virtual void renombrar(const Elem& e) = 0;
     virtual void fijar(const Elem& e) = 0;
@@ -144,6 +151,7 @@ public:
     virtual std::vector<Fila> panelUsuarios() = 0;
     virtual std::string usuario() = 0;
     virtual void sonido(const char* cual) = 0;
+    virtual void finTutorial() {}                        // se terminó o se omitió
 };
 
 struct Muelle {
@@ -189,7 +197,9 @@ public:
     bool bloqueada() const { return m_bloq; }
     bool apagar(float dt);                     // la pantalla se va a negro antes de suspender; true: ya está negra
     void encender();                           // y al despertar aparece desde el negro
-    bool rAbreRapido() const { return m_lanza <= 0 && !m_bloq && !m_tec.abierto && !m_menu.abierto && !m_panel.abierto; } // R, aquí, abriría el panel rápido
+    void tutorial();                           // el recorrido para aprender a usar la interfaz
+    bool enTutorial() const { return m_tut.abierto; }
+    bool rAbreRapido() const { return (!m_tut.abierto || m_tut.paso == kTAjustes) && m_lanza <= 0 && !m_bloq && !m_tec.abierto && !m_menu.abierto && !m_panel.abierto; } // R, aquí, abriría el panel rápido
     void preguntar(std::string titulo, std::vector<Fila> f);
     bool cerrarTodo();                         // true si había algo abierto
     void regresar();                           // no se abrió: de vuelta al menú
@@ -255,10 +265,32 @@ private:
         std::function<void(std::string)> listo;
         Muelle e;
     };
-    enum Op { Jugar, Miniatura, Caratula, Fondo, Nombre, Fijar, EnJuegos, EnHomebrew, Visible, EnColecciones, Restablecer, Borrar }; // Visible: un juego, en Juegos
+    enum Op { Jugar, Imagenes, Nombre, Fijar, EnJuegos, EnHomebrew, Visible, EnColecciones, Restablecer, Borrar }; // Visible: un juego, en Juegos
     struct Zona { R r; std::function<void()> f; };
     struct ZonaBarra { R r; Panel* p; int i; float x, w; }; // x, w: donde va de 0 a 1
-    enum class Gesto { Nada, Toque, Muerto, Barra, Lista, Panel, Dock, Fila, Todo };
+    enum class Gesto { Nada, Toque, Muerto, Barra, Lista, Panel, Dock, Fila, Todo, Galeria };
+
+    // El tutorial va encima de la interfaz de verdad: señala un control, espera a que se use y cuenta qué hace.
+    enum PasoTut { kTHola, kTMover, kTPestanas, kTTodo, kTOpciones, kTMenos, kTRapido, kTAjustes, kTFin };
+    struct Tutorial {
+        bool abierto = false, hecho = false; // hecho: ya usó lo que se le pidió
+        int paso = 0, base = 0, pag = 0;     // base: cómo estaba al empezar el paso; pag: la pestaña en la que se practica
+        std::vector<int> pasos;              // los que tocan (sin juegos, algunos no)
+        float t = 0;                         // desde que cambió el texto
+        Muelle e, luz, barra, x, y, w, h;    // luz: cuánto se oscurece lo demás; barra: cuánto se quita la de abajo, que le deja el lugar a la tarjeta
+        R hueco, bA, bB, bH;                 // lo que se señala y los tres botones
+    } m_tut;
+    void pasoTutorial(int p);
+    void sigueTutorial(int d = 1);           // d = -1: el paso anterior
+    void cierraTutorial();
+    void recogeTutorial();                   // cierra lo que se abrió en el paso
+    void botonTutorial(Boton b);
+    bool tutToca(float x, float y) const;    // ¿ahí se puede tocar la interfaz?
+    R huecoTutorial() const;
+    R tarjetaTutorial() const;
+    void dibujaTutorial(Lienzo& l);
+    void botonLibre(Boton b);
+    float m_copiaT = -1;
 
     Consola& con;
     std::vector<Elem> m_pag[kPaginas];
@@ -269,8 +301,16 @@ private:
     std::vector<Ficha3> m_t;
     int m_p = 0, m_sel[kPaginas] = {}, m_di = 0;
     bool m_todo = false, m_det = false;
-    bool m_edita = false; // en opciones: izquierda y derecha cambian la imagen elegida
-    int m_tira = 1;       // la última de las tres que se eligió
+    // Las imágenes de la tarjeta: ocupan el lugar de las opciones, en tres renglones que se recorren.
+    bool m_gal = false, m_galBusca = false; // m_galBusca: algún renglón espera imágenes
+    int m_galF = 0, m_galC[3] = {};         // el renglón elegido, y la imagen elegida en cada uno
+    bool m_galLibre[3] = {};                // recorrido con el dedo: no sigue a la elegida
+    float m_galTope[3] = {};
+    Muelle m_galE, m_galX[3];               // m_galE: 0 las opciones, 1 las imágenes
+    int m_galG = 0;                         // el renglón que lleva el dedo
+    void botonGaleria(Boton b);
+    void dibujaGaleria(Lienzo& l, C txt, float a);
+    static R renglonGaleria(int f);
     int m_cambio = 0; // 1 entra a Ver todo, 2 sale
     float m_suave = 0, m_reloj = 0, m_negro = 0; // m_negro: cuánto tapa el negro al suspender y despertar
     bool m_apaga = false;
@@ -287,7 +327,7 @@ private:
     bool panelVisible() const { return m_panel.abierto || !m_panel.e.quieto(.0008f) || !m_panel.b.quieto(.0008f); }
     void dibujaFoco(Lienzo& l, R r, float rad, float a);
     static void pasoFoco(Foco& f, float dt);
-    R m_rU, m_rE, m_rG{1172, 32, 48, 48}, m_rX, m_rJugar, m_rFoco; // (m_rG: la burbuja de Ajustes) // dónde quedó cada cosa: de ahí nace lo que abre
+    R m_rU, m_rE, m_rG{1172, 32, 48, 48}, m_rX, m_rY, m_rMas, m_rMenos, m_rJugar, m_rFoco; // (m_rG: la burbuja de Ajustes) // dónde quedó cada cosa: de ahí nace lo que abre
     Boton m_ult = Boton::A;
     Muelle m_gel, m_gsx, m_gsy; // el cristal que se está tocando: cuánto cede y hacia dónde
     int m_gelP = 0;          // 1: en la pantalla, 2: en un panel
@@ -396,8 +436,6 @@ private:
     const Elem* elemAbierto() const;
     std::string horas(const Elem& e, bool siempre = false) const; // siempre: también si el usuario lo ocultó (en las opciones)
     void dibujaTarjeta(Lienzo& l, int i, float abre = 0); // abre 0..1: hasta llenar la pantalla
-    static Arte arte(Op o) { return o == Miniatura ? Arte::Miniatura : o == Caratula ? Arte::Caratula : Arte::Fondo; }
-    static bool esArte(Op o) { return o == Miniatura || o == Caratula || o == Fondo; }
     void dibujaColeccion(Lienzo& l, const Elem& e, R r, float rad, float a);
     void dibujaOpciones(Lienzo& l, const Ficha3& t, C txt, float activa);
     void dibujaArriba(Lienzo& l);

@@ -47,16 +47,23 @@ private:
     struct Artes { Imagen i[3]; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
     struct Listas { std::vector<bib::Game> juegos, apps; std::uint64_t hash = 0; bool ok = false; };
     struct UsuarioPx { bib::User u; std::vector<std::uint8_t> px; int w = 0, h = 0; };
-    struct Eleccion { // ‹ › en Carátula o Fondo
-        std::uint64_t id = 0;
-        Arte cual = Arte::Caratula;
-        bool lista = false, sucia = false;
-        int i = 0, pide = 0;
-        float espera = 0;
-        std::vector<bib::TitleChoice> v;
-        std::future<std::vector<bib::TitleChoice>> trabajo;
-        std::unique_ptr<nxui::Texture> vista;
+    // Las imágenes que puede llevar una tarjeta. Llegan de otros hilos por el buzón, una por una.
+    struct Buzon {
+        struct Carta { int q; bool original; bib::TitleChoice c; };
+        std::mutex mu;
+        std::vector<Carta> v;
+        std::atomic<bool> corta{false};         // se cerró: lo que falta ya no se baja
+        std::atomic<bool> listo[3]{};
     };
+    struct Renglon {
+        std::vector<bib::TitleChoice> v;        // sin la original
+        std::vector<std::unique_ptr<nxui::Texture>> t;
+        std::unique_ptr<nxui::Texture> original;
+        int elegida = 0, antes = 0;             // 0: la original; -1: una que no está en la lista. antes: por si no se guarda
+        int previa = -1;                        // la que se muestra mientras se guarda y se carga la buena
+        bool sucia = false;                     // falta guardarla
+    };
+    struct Galerias { std::uint64_t id = 0; std::shared_ptr<Buzon> b; Renglon r[3]; };
 
     // Consola
     Tex cuadrada(const Elem& e) override;
@@ -79,8 +86,9 @@ private:
     void hbConJuego(const std::string& ruta, const std::string& nombre); // con un juego en pausa: cerrarlo (toda la memoria) o no
 
     std::string puedeAbrir(const Elem& e) override;
-    void apariencia(const Elem& e, Arte q, int d) override;
-    std::string aparienciaTexto(const Elem& e, Arte q) override;
+    bool abrirImagenes(const Elem& e) override;
+    noua::Galeria imagenes(const Elem& e, Arte q) override;
+    void elegirImagen(const Elem& e, Arte q, int i) override;
     void restablecer(const Elem& e) override;
     void renombrar(const Elem& e) override;
     void fijar(const Elem& e) override;
@@ -100,6 +108,7 @@ private:
     int m_pestMueve = -1;                       // la que se está moviendo
     void verPestana(int p);                     // la muestra o la quita
     void desbloqueada() override;
+    void finTutorial() override;
     void borrar(const Elem& e) override;
     void finOpciones(const Elem& e) override;
     void refrescaRapido() override;
@@ -161,8 +170,10 @@ private:
     void otaBajar();
     std::string otaFuente() const;
     void otaPaso();
-    void aplicarEleccion();
-    void nuevaEleccion(const Elem& e, Arte q);
+    void guardarImagen();
+    Tex previa(const Elem& e, Arte q) const;
+    void pasoImagenes();
+    void soltarImagenes();
     static Que que(Arte q) { return q == Arte::Miniatura ? Icono : q == Arte::Caratula ? Alta : Paisaje; }
     void bombear();
     AppletLauncher m_lanzador;
@@ -175,10 +186,12 @@ private:
     std::vector<bib::Game> m_juegos, m_apps, m_sis;
     std::map<std::uint64_t, Artes> m_arte;
     std::vector<std::pair<float, std::unique_ptr<nxui::Texture>>> m_adios;
-    Eleccion m_el;
+    Galerias m_gal;
+    std::vector<std::future<void>> m_galJobs;
     std::future<bool> m_guarda;
     std::uint64_t m_guardaId = 0;
     Arte m_guardaCual = Arte::Caratula;
+    std::string m_guardaDe;                    // de dónde salió; vacío: la original
 
     std::mutex m_mu;
     std::condition_variable m_cv;

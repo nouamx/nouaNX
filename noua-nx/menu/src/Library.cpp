@@ -910,7 +910,7 @@ std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool
     }
     const std::string base = std::string(kCacheDir) + "/" + hexId(game.id);
     if (game.homebrew && !game.fullCard) { // apps have no box art: their icon makes the card (unless one was chosen)
-        if (boxArt && std::filesystem::exists(base + ".coverme")) {
+        if (boxArt && !t_red.original && std::filesystem::exists(base + ".coverme")) {
             const auto mine = readFile(base + ".coverme");
             if (opensHere(std::string(mine.begin(), mine.end()))) return mine; // (one saved that can't open: ignored)
         }
@@ -920,7 +920,7 @@ std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool
     const std::string grid = base + ".grid", box = base + ".box", banner = base + ".card";
     kind = ArtKind::Grid;
     // Chosen by hand (+ > Card picture): kept for good.
-    if (boxArt && std::filesystem::exists(base + ".coverme")) {
+    if (boxArt && !t_red.original && std::filesystem::exists(base + ".coverme")) {
         const auto mine = readFile(base + ".coverme");
         if (opensHere(std::string(mine.begin(), mine.end()))) return mine;
     }
@@ -963,7 +963,7 @@ std::vector<std::uint8_t> backgroundArt(const Game& game, const std::string& key
     if (!game.action.empty()) return std::vector<std::uint8_t>{};
     kind = ArtKind::Banner;
     const std::string chosen = std::string(kCacheDir) + "/" + hexId(game.id) + ".bgme"; // chosen by hand (+ > Background)
-    if (std::filesystem::exists(chosen)) {
+    if (!t_red.original && std::filesystem::exists(chosen)) {
         const auto mine = readFile(chosen);
         if (opensHere(std::string(mine.begin(), mine.end()))) return mine; // (one saved that can't open: the usual one)
     }
@@ -1191,7 +1191,18 @@ static std::vector<long long> pickerGames(const Game& game, const std::string& k
 }
 
 
-static std::vector<TitleChoice> gridChoices(const Game& game, const std::string& key, size_t max, const std::string& query, const char* sizes) {
+static bool entrega(std::vector<TitleChoice>& out, TitleChoice c, const Recibe& f) { // con f, en out solo se cuentan
+    if (!f) { out.push_back(std::move(c)); return true; }
+    TitleChoice n;
+    n.url = c.url;
+    out.push_back(std::move(n));
+    return f(std::move(c));
+}
+bool fondoElegido(std::uint64_t id) {
+    std::error_code ec;
+    return std::filesystem::exists(std::string(kCacheDir) + "/" + hexId(id) + ".bgme", ec);
+}
+static std::vector<TitleChoice> gridChoices(const Game& game, const std::string& key, size_t max, const std::string& query, const char* sizes, const Recibe& f) {
     std::vector<TitleChoice> out;
     if (key.empty()) return out;
     std::set<std::string> seen;
@@ -1215,25 +1226,25 @@ static std::vector<TitleChoice> gridChoices(const Game& game, const std::string&
             shrink(c.rgba, w, h, 160);
             c.w = w;
             c.h = h;
-            out.push_back(std::move(c));
+            if (!entrega(out, std::move(c), f)) return out;
         }
     return out;
 }
 
-std::vector<TitleChoice> coverChoices(const Game& game, const std::string& key, size_t max, const std::string& query) {
-    return gridChoices(game, key, max, query, "600x900,342x482,660x930");
+std::vector<TitleChoice> coverChoices(const Game& game, const std::string& key, size_t max, const std::string& query, const Recibe& f) {
+    return gridChoices(game, key, max, query, "600x900,342x482,660x930", f);
 }
 
-std::vector<TitleChoice> thumbChoices(const Game& game, const std::string& key, size_t max) {
-    auto r = gridChoices(game, key, max, "", "512x512,1024x1024");
+std::vector<TitleChoice> thumbChoices(const Game& game, const std::string& key, size_t max, const Recibe& f) {
+    auto r = gridChoices(game, key, max, "", "512x512,1024x1024", f);
     if (r.size() < 4) { // pocas cuadradas: también las carátulas, recortadas
-        auto v = gridChoices(game, key, max - r.size(), "", "600x900,342x482,660x930");
+        auto v = gridChoices(game, key, max - r.size(), "", "600x900,342x482,660x930", f);
         r.insert(r.end(), std::make_move_iterator(v.begin()), std::make_move_iterator(v.end()));
     }
     return r;
 }
 
-std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, size_t max, const std::string& query) {
+std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, size_t max, const std::string& query, const Recibe& f) {
     std::vector<TitleChoice> out;
     if (key.empty()) return out;
     std::set<std::string> seen;
@@ -1256,7 +1267,7 @@ std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, s
             scaleDown(c.rgba, w, h, 320);
             c.w = w;
             c.h = h;
-            out.push_back(std::move(c));
+            if (!entrega(out, std::move(c), f)) return out;
         }
     return out;
 }

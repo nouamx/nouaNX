@@ -34,6 +34,7 @@ struct Ajustes {
     std::string usuario, uid;                    // quién juega: nombre y cuenta (32 hex)
     std::map<std::string, std::string> nombres;  // cambiados: id o ruta -> nombre
     std::set<std::string> fijos, miniaturas, caratulas, enJuegos, ocultos;
+    std::map<std::string, std::string> imagenes; // id o ruta + "|0" (miniatura), "|1" (carátula) o "|2" (fondo) -> de dónde salió la elegida
     std::string menos, menosNombre;              // el botón −: id o ruta de lo que abre ("" = el menú de homebrew), y cómo se llama
     std::set<std::string> rapido{"brillo", "volumen", "wifi", "avion", "sonidos", "reiniciar", "tema", "orden", "controles", "suspender"}; // lo que sale en el panel rápido
     std::set<std::string> rapidoBoton{"wifi", "avion", "sonidos", "reiniciar"}; // de eso, lo que va como botón
@@ -54,6 +55,7 @@ struct Ajustes {
     std::vector<std::pair<std::string, std::set<std::string>>> colecciones; // nombre (no se repite) y lo que lleva: ids o rutas
     std::string enColeccion;                     // desde cuál se abrió lo último: ahí se vuelve
     std::string idioma;                          // "" = el de la consola; si no, "es", "en" o "pt"
+    bool tutorial = false;                       // ya se vio (o se omitió) el tutorial
     bool desarrollador = true;                   // con pruebas.txt: apagado, se ve como la versión pública
     bool soloLectura = false;                    // modo mínimo: no se toca lo guardado
 
