@@ -70,7 +70,7 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 
 1. Descarga `noua-nx-<versión>.zip` de [Releases](../../releases/latest).
 2. Apaga la consola y pon la tarjeta SD en tu computadora.
-3. Guarda una copia de `atmosphere/contents/0100000000001000`, si existe.
+3. Si existe, guarda una copia de `atmosphere/contents/0100000000001000`, si no existe, haz caso omiso a este paso.
 4. Copia las carpetas `atmosphere` y `switch` del zip a la raíz de la tarjeta y acepta reemplazar.
 5. Enciende la consola. El tutorial te enseña el resto.
 
