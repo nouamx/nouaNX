@@ -5,7 +5,8 @@
 nouaNX reemplaza el menú HOME de las consolas con Atmosphère por uno de cristal esmerilado. Tus juegos van en
 tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges y casi todo se puede cambiar a tu gusto.
 
-**[Descargar la última versión](../../releases/latest)** · [Cómo se instala](#instalar) · [Cómo se quita](#volver-al-menú-de-nintendo)
+**[Descargar la última versión](../../releases/latest)** · [Cómo se instala](#instalar) · [Cómo se agregan las carátulas](#agregar-carátulas-y-fondos) ·
+[Cómo se quita](#volver-al-menú-de-nintendo)
 
 ![La pantalla de inicio con tarjetas horizontales](docs/inicio.png)
 
@@ -74,6 +75,21 @@ tarjetas que dejan ver el fondo, la pantalla toma la imagen del juego que eliges
 5. Enciende la consola. El tutorial te enseña el resto.
 
 ¿Vienes de CardsNX? La primera vez, nouaNX trae tus nombres, carátulas elegidas, juegos fijados y clave de SteamGridDB.
+
+## Agregar carátulas y fondos
+
+nouaNX los descarga de [SteamGridDB](https://www.steamgriddb.com). Solo necesitas internet en la consola y una clave
+gratuita:
+
+1. En tu teléfono o computadora, inicia sesión en SteamGridDB con tu cuenta de Steam. Si no tienes, crearla es gratis.
+2. Genera tu clave en [Preferences > API](https://www.steamgriddb.com/profile/preferences/api). Es personal: no la compartas.
+3. En la consola, ve a Ajustes > Pestañas y juegos > Carátulas > **Clave de SteamGridDB**, escríbela y presiona +.
+4. Ahí mismo, elige **Descargar todo otra vez**. Las imágenes aparecen conforme pasas por tus juegos.
+
+**¿No ves los fondos?** En Ajustes > Apariencia > Fondo de pantalla, elige **Imagen de cada juego**.
+
+**¿Quieres otra imagen?** Ponte sobre el juego, presiona + y entra a **Cambiar imágenes**. También puedes usar las tuyas:
+cópialas a `noua_nx/imagenes` en la tarjeta SD y aparecerán ahí.
 
 ## Volver al menú de Nintendo
 
