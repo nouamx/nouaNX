@@ -1,5 +1,40 @@
-nouaNX 1.8.87
+nouaNX 1.9.0
 Pantalla de inicio propia para Nintendo Switch (hecha para sistema 23.0.1 y Atmosphere 1.12.1).
+
+NOVEDADES DE 1.9.0
+Pantalla de bloqueo
+- Widgets: calendario, seguir jugando, música, más jugados, batería, espacio libre y sistema (temperatura, RAM en uso y
+  espacio de la microSD). Elige hasta 4 en Ajustes > Pantalla de bloqueo > Widgets, o ninguno para dejarla limpia.
+- Tu propia frase bajo el reloj, de hasta 35 letras, y la opción de ocultar la fecha.
+Pantalla de inicio
+- La hora es más grande y la fecha va debajo, con el día abreviado.
+- Cápsula de información, opcional: hasta 4 datos entre temperatura, espacio libre de la microSD y de la consola, RAM de
+  la consola y de nouaNX, FPS de nouaNX, tiempo encendida y dirección IP. También puede verse en el bloqueo. Está en
+  Ajustes > Apariencia > Cápsula de información.
+Desde el teléfono
+- Pasa fotos y música: escanea un código QR y elígelas. Está en Ajustes > Pasar del teléfono y, al cambiar las imágenes
+  de un juego, con X. El teléfono y la consola deben estar en la misma red Wi-Fi.
+- Pon la clave de SteamGridDB con un código QR: la página lleva a donde se saca, la recibe y dice si sirve. Está al final
+  del tutorial y en Ajustes > Pestañas y juegos > Carátulas. Al ponerla por primera vez, las imágenes automáticas se
+  buscan otra vez; las que elegiste se quedan.
+Juegos y homebrew
+- Con un juego en pausa, cualquier homebrew se puede abrir sin cerrarlo, por ejemplo Breeze para usar trucos. Se abre con
+  poca memoria, así que algunos no funcionan de esa forma.
+- Recorta la miniatura, la carátula o el fondo de un juego: Y sobre la imagen al cambiarla. La original se conserva.
+- Ajustes > Usuarios > Preguntar quién juega: elige el usuario cada vez que abras algo de la pestaña Juegos.
+- Ajustes > Acerca de muestra el espacio libre y total. Con A se ve lo que ocupa cada juego, y se puede borrar ahí.
+Batería y fluidez
+- Ahorro de batería: menos brillo, sin animaciones y se suspende antes. Está en Ajustes > Pantalla y energía y en el panel
+  rápido, donde toma el lugar de Acerca de. Se cambia en Ajustes > Botones y accesos > Panel rápido.
+- Cuando nada se mueve, el menú casi deja de dibujar y gasta menos. Cualquier botón o toque lo despierta al instante.
+- Desbloquear, abrir paneles y moverse cuesta menos a la gráfica, y el cristal se ve igual.
+Tutorial
+- Enseña los widgets, la frase, la cápsula y la clave con el teléfono. Al actualizar sale una vez a todos, completo; después se puede
+  repetir o dejar a la mitad desde Ajustes > Botones y accesos.
+Corregido
+- El brillo y el brillo automático se guardan, y siguen igual al apagar y encender la consola.
+- En el teclado, al escribir con el dedo cada tecla se ilumina solo mientras la tocas.
+- En Ajustes, el cursor empieza siempre en la primera opción de cada menú.
 
 NOVEDADES DE 1.8.87
 - En el tutorial, B vuelve al paso anterior y HOME lo termina.
@@ -465,7 +500,8 @@ NOVEDADES DE 1.1.0
 
 INSTALAR
 1. Apaga la consola y pon la tarjeta SD en la computadora.
-2. Guarda una copia de la carpeta atmosphere/contents/0100000000001000, por si quieres volver a lo de antes.
+2. Si existe, guarda una copia de la carpeta atmosphere/contents/0100000000001000, por si quieres volver a lo de antes.
+   Si no existe, haz caso omiso a este paso.
 3. Copia las carpetas "atmosphere" y "switch" de este zip a la raíz de la tarjeta y acepta reemplazar.
 4. Enciende la consola.
 Si venías de CardsNX, la primera vez nouaNX trae tus nombres, carátulas elegidas, fijados y clave de SteamGridDB.

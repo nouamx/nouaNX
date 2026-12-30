@@ -115,6 +115,7 @@ inline std::uint64_t nroId(const std::string& path) {
 enum class ArtKind { Grid, Box, Banner, Icon, Title }; // Icon: a homebrew app's own icon; Title: see titleArt
 std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool boxArt, ArtKind& kind);
 // The background: SteamGridDB hero, the eShop banner, the box cover, the icon.
+int steamGridDbKeyStatus(const std::string& key); // 1: it works, 0: it was refused, -1: no way to know now
 std::vector<std::uint8_t> backgroundArt(const Game& game, const std::string& key, ArtKind& kind);
 // stb_image's decode (RGBA), refusing pictures too big to hold (over 4096 on a side or 9 MP)
 // and letting only two big ones (2 MP and up) decode at once: crashes came from many at once.
@@ -164,7 +165,9 @@ struct TitleChoice {
 // Your own pictures: JPG or PNG files put in this folder (up to about 2000 x 2000), first
 // in the card, background and title pictures' choosers.
 inline constexpr const char* kMyPictures = "sdmc:/noua_nx/imagenes"; // (Carpetas.hpp)
-std::vector<TitleChoice> myPictures(size_t max);
+std::vector<TitleChoice> myPictures(size_t max); // las más nuevas primero
+bool pictureChoice(const std::string& file, TitleChoice& out); // una de la SD, en chico
+std::vector<std::uint8_t> choiceBytes(const TitleChoice& c);   // el archivo completo, de la SD o descargado
 using Recibe = std::function<bool(TitleChoice&&)>; // una por una, conforme llegan; false: ya no hacen falta
 bool fondoElegido(std::uint64_t id); // tiene uno puesto por el usuario
 // + > Card picture: SteamGridDB's covers (600x900) for the game to choose from.
@@ -214,6 +217,7 @@ bool setAirplaneMode(bool on);
 bool readAirplaneMode(bool& airplane); // false = nifm didn't answer
 bool setBluetooth(bool on);
 void setBrightness(float level); // 0..1
+void saveBrightness(bool now);   // the console forgets the brightness when it turns off unless it is saved; !now: only once it stops moving
 
 // Settings > Internet, Controllers, Console: the console's own settings.
 struct ConsoleSettings {

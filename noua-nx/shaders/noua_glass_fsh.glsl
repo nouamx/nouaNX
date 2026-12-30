@@ -29,23 +29,33 @@ vec2 uv(vec2 p) { return clamp(p / vec2(1280.0, 720.0), vec2(0.001), vec2(0.999)
 void main() {
     vec2 p = fragUV - rect.xy - rect.zw * 0.5;
     float d = sd(p);
-    float a = 1.0 - smoothstep(-0.7, 0.7, d);
-    float sombra = 0.30 * exp(-max(sd(p - vec2(0.0, 8.0)), 0.0) / 13.0) * (1.0 - a);
+    float w = min(30.0, 0.42 * min(rect.z, rect.w));
+    float a = 1.0, sombra = 0.0, e = 0.0, canto = 0.0, li = 0.0;
+    vec2 k = vec2(0.0);
+    vec3 c;
+    if (d < -max(w, 2.3)) { // adentro, lejos del borde: ni lente ni brillo ni sombra (es casi todo el cristal)
+        c = texture(tex, uv(fragUV)).rgb;
+        if (forma.z * (1.0 - blanco) > 0.0) c = mix(c, texture(nitida, uv(fragUV)).rgb, forma.z * (1.0 - blanco));
+    } else {
+    a = 1.0 - smoothstep(-0.7, 0.7, d);
+    sombra = 0.30 * exp(-max(sd(p - vec2(0.0, 8.0)), 0.0) / 13.0) * (1.0 - a);
     if (a + sombra < 0.004) discard;
 
     vec2 n = vec2(sd(p + vec2(0.5, 0.0)) - sd(p - vec2(0.5, 0.0)),
                   sd(p + vec2(0.0, 0.5)) - sd(p - vec2(0.0, 0.5))) + vec2(1e-5);
     n = normalize(n);
-    float w = min(30.0, 0.42 * min(rect.z, rect.w));
-    float e = 1.0 - smoothstep(0.0, w, -d);
+    e = 1.0 - smoothstep(0.0, w, -d);
     e *= e;
-    vec2 k = -n * e * 46.0;
-    vec3 c = texture(tex, uv(fragUV + k)).rgb;
+    k = -n * e * 46.0;
+    c = texture(tex, uv(fragUV + k)).rgb;
     vec3 lente = vec3(texture(nitida, uv(fragUV + k * 1.25)).r,
                       texture(nitida, uv(fragUV + k * 1.10)).g,
                       texture(nitida, uv(fragUV + k * 0.95)).b);
     c = mix(c, texture(nitida, uv(fragUV + k)).rgb, forma.z * (1.0 - blanco)); // transparente: se ve lo de atrás, sin esmerilar
     c = mix(c, lente, e * 0.7);
+    li = dot(n, normalize(vec2(-0.6, -0.8)));
+    canto = 1.0 - smoothstep(0.6, 2.2, -d);
+    }
     float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(L), c, mix(1.35, 1.08, forma.z * (1.0 - blanco)));
     c = mix(c, mix(vec3(0.035, 0.05, 0.085), mix(tono.rgb, tono2.rgb, 0.6 * smoothstep(-0.25, 0.6, p.x / rect.z + p.y / rect.w * 0.35)), tono.a), forma.y * (1.0 - blanco));
@@ -58,8 +68,6 @@ void main() {
     }
     c = mix(c, vec3(0.90, 0.915, 0.94), blanco * 0.78);
     c += vec3(luz);
-    float li = dot(n, normalize(vec2(-0.6, -0.8)));
-    float canto = 1.0 - smoothstep(0.6, 2.2, -d);
     vec3 brillo = mix(vec3(1.0), tono2.rgb / max(max(tono2.r, max(tono2.g, tono2.b)), 0.01), tono.a * 0.5 * (1.0 - blanco));
     c += brillo * (canto * (0.16 + 0.6 * pow(abs(li), 3.0)) + e * 0.10 * max(li, 0.0));
 

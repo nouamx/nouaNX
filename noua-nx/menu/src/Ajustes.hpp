@@ -24,8 +24,13 @@ struct Ajustes {
     bool fondoNoua = false;                        // quedó el wallpaper de antes en la carpeta wallpapers: falta quitarlo
     std::string foto;                              // de dónde salió; lista para usarse está en kFondo
     bool bloqueo = true, movimiento = true, reloj24 = true, ampm = true, sonidos = true;
+    bool datosArriba = false, datosBloqueo = false; // la cápsula de información, arriba al centro; y también en el bloqueo
+    std::vector<int> datos{0, 1};                // los que lleva (noua::Dato::Clase), en el orden en que se encendieron; hasta 4
     bool verTiempo = true;                       // el tiempo jugado de cada juego
     int vistaInicio = 0;                         // 0: una tarjeta grande y las demás cuadradas; 1: tarjetas verticales con su carátula
+    std::vector<int> widgets;                    // los del bloqueo (noua::Widget::Clase), en el orden en que se encendieron; hasta 4
+    std::string fraseBloqueo;                    // un texto propio bajo el reloj del bloqueo; vacío: nada
+    bool fechaBloqueo = true;                    // la fecha, bajo el reloj del bloqueo
     bool tocarDesbloquea = true;                 // en la pantalla de bloqueo, tocar la pantalla desbloquea
     int tiempoBloqueo = 2;                       // en la pantalla de bloqueo, a cuánto se suspende (kTiempoBloqueo); fuera de ella manda la de la consola
     bool soloBloquea = false;                    // el botón de bloqueo: primero bloquea y otra vez apaga (también la lee el servicio)
@@ -36,7 +41,7 @@ struct Ajustes {
     std::set<std::string> fijos, miniaturas, caratulas, enJuegos, ocultos;
     std::map<std::string, std::string> imagenes; // id o ruta + "|0" (miniatura), "|1" (carátula) o "|2" (fondo) -> de dónde salió la elegida
     std::string menos, menosNombre;              // el botón −: id o ruta de lo que abre ("" = el menú de homebrew), y cómo se llama
-    std::set<std::string> rapido{"brillo", "volumen", "wifi", "avion", "sonidos", "reiniciar", "tema", "orden", "controles", "suspender"}; // lo que sale en el panel rápido
+    std::set<std::string> rapido{"brillo", "volumen", "wifi", "avion", "sonidos", "reiniciar", "tema", "orden", "controles", "suspender", "ahorro"}; // lo que sale en el panel rápido
     std::set<std::string> rapidoBoton{"wifi", "avion", "sonidos", "reiniciar"}; // de eso, lo que va como botón
     std::vector<std::string> rapidoOrden;        // en qué orden; vacío: como viene
     std::string ultimo;                          // la última tarjeta abierta
@@ -55,7 +60,10 @@ struct Ajustes {
     std::vector<std::pair<std::string, std::set<std::string>>> colecciones; // nombre (no se repite) y lo que lleva: ids o rutas
     std::string enColeccion;                     // desde cuál se abrió lo último: ahí se vuelve
     std::string idioma;                          // "" = el de la consola; si no, "es", "en" o "pt"
-    bool tutorial = false;                       // ya se vio (o se omitió) el tutorial
+    bool preguntaUsuario = false;                // al abrir un juego, preguntar quién juega
+    bool ahorro = false;                         // ahorro de batería
+    float ahorroAntes = 0;                       // el brillo que había al encenderlo; 0: no se cambió
+    int tutorialVisto = 0;                       // la última tanda del tutorial que terminó (kTandaTutorial)
     bool desarrollador = true;                   // con pruebas.txt: apagado, se ve como la versión pública
     bool soloLectura = false;                    // modo mínimo: no se toca lo guardado
 

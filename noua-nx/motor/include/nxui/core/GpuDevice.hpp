@@ -58,7 +58,7 @@ public:
     // (readback) stay 1280x720, as before.
     static constexpr int FB_WIDTH  = 1280;
     static constexpr int FB_HEIGHT = 720;
-    static constexpr int NUM_FB    = 2;
+    static constexpr int NUM_FB    = 3; // nouaNX: one to spare: a frame a bit late no longer halves the pace
     static void setWindow(NWindow* window) { s_window = window; }
     // Before initialize(): the framebuffers' real size (1280x720 or 1920x1080).
     static void setResolution(int w, int h) { s_fbW = w; s_fbH = h; }

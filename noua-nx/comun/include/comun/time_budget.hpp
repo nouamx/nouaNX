@@ -81,6 +81,20 @@ inline bool syncBootTime() {
     return done;
 }
 
+// Seconds on the steady clock (nobody can set it, and it goes on while the console sleeps), opened just for this call; -1: no answer.
+inline s64 steadySeconds() {
+    Service srv{}, steady{};
+    TimeSteadyClockTimePoint t{};
+    if (R_FAILED(smGetService(&srv, portName()))) return -1;
+    bool ok = false;
+    if (R_SUCCEEDED(openObject(&srv, 2, &steady))) {
+        ok = R_SUCCEEDED(serviceDispatchOut(&steady, 0, t));
+        serviceClose(&steady);
+    }
+    serviceClose(&srv);
+    return ok ? t.time_point : -1;
+}
+
 // The time service, the clocks and the time zone service, whichever are not open, open for this scope (setting the
 // clock, automatic correction).
 class FullScope {

@@ -7,6 +7,7 @@
 #include "Library.hpp"
 #include "Ajustes.hpp"
 #include "Ota.hpp"
+#include "Telefono.hpp"
 #include <nxui/Activity.hpp>
 #include <nxui/core/Font.hpp>
 #include <nxui/core/Renderer.hpp>
@@ -45,11 +46,12 @@ private:
     struct Llegada { std::uint64_t id = 0; Que que = Icono; std::uint32_t gen = 0; std::vector<std::uint8_t> px; int w = 0, h = 0; Ficha ficha; noua::C color[2]; bool hayColor = false; bool parcial = false, fallo = false; }; // parcial: falta buscarla en internet; fallo: no contestó
     struct Imagen { std::unique_ptr<nxui::Texture> t; bool pedida = false, parcial = false; std::uint32_t gen = 0; float usada = 0, reintenta = 0; int fallos = 0; };
     struct Artes { Imagen i[3]; noua::C color[2]; bool hayColor = false; Ficha ficha; bool fichaPedida = false; };
+    struct Cruda { std::vector<std::uint8_t> px; int w = 0, h = 0; std::string ruta; };
     struct Listas { std::vector<bib::Game> juegos, apps; std::uint64_t hash = 0; bool ok = false; };
     struct UsuarioPx { bib::User u; std::vector<std::uint8_t> px; int w = 0, h = 0; };
     // Las imágenes que puede llevar una tarjeta. Llegan de otros hilos por el buzón, una por una.
     struct Buzon {
-        struct Carta { int q; bool original; bib::TitleChoice c; };
+        struct Carta { int q; bool original; bib::TitleChoice c; bool telefono = false; };
         std::mutex mu;
         std::vector<Carta> v;
         std::atomic<bool> corta{false};         // se cerró: lo que falta ya no se baja
@@ -63,6 +65,8 @@ private:
         int previa = -1;                        // la que se muestra mientras se guarda y se carga la buena
         bool sucia = false;                     // falta guardarla
     };
+    // Recortar: la imagen entera, mientras se elige el pedazo; y el pedazo ya guardado
+    struct Cortada { bool ok = false; bib::TitleChoice c; };
     struct Galerias { std::uint64_t id = 0; std::shared_ptr<Buzon> b; Renglon r[3]; };
 
     // Consola
@@ -80,6 +84,7 @@ private:
     bool lanzar(const Elem& e) override;
     bool reanudar() override;
     void cerrarJuego(std::function<void()> luego) override;
+    void abrirEncima(const Elem& e) override;
     void menos() override;
     std::string nombreMenos() override;
     void menuHomebrew();
@@ -89,6 +94,14 @@ private:
     bool abrirImagenes(const Elem& e) override;
     noua::Galeria imagenes(const Elem& e, Arte q) override;
     void elegirImagen(const Elem& e, Arte q, int i) override;
+    bool abrirRecorte(const Elem& e, Arte q, int i) override;
+    Entera recorte() override;
+    void guardarRecorte(noua::R r) override;
+    void cerrarRecorte() override;
+    void pasoRecorte();
+    void junto(int q, bib::TitleChoice&& c, std::unique_ptr<nxui::Texture> t); // la pone junto a la original
+    void desdeTelefono() override;
+    bool quienJuega(const Elem& e, std::function<void()> sigue) override;
     void restablecer(const Elem& e) override;
     void renombrar(const Elem& e) override;
     void fijar(const Elem& e) override;
@@ -109,6 +122,7 @@ private:
     void verPestana(int p);                     // la muestra o la quita
     void desbloqueada() override;
     void finTutorial() override;
+    ClaveQr claveQr() override;
     void borrar(const Elem& e) override;
     void finOpciones(const Elem& e) override;
     void refrescaRapido() override;
@@ -116,6 +130,8 @@ private:
     void rapidoAbierto() override;
     void abrirAjustes() override { ajustes(); }
     std::vector<Fila> panelUsuarios() override;
+    std::vector<noua::Widget> widgets() override;
+    std::vector<Fila> filasPersonas() const; // los usuarios, uno por renglón
     std::string usuario() override { return m_aj.usuario; }
     void sonido(const char* cual) override { m_audio.play(cual); }
 
@@ -155,12 +171,57 @@ private:
     void ajCaratulas();
     void ajActualizar();
     void ajAcerca();
+    // Cuánto ocupa cada cosa. Se cuenta en otro hilo: primero los totales y, si se pide, juego por juego.
+    struct Ocupa { std::uint64_t id = 0; std::string nombre; std::uint64_t bytes = 0; };
+    struct Almacen {
+        bool hay = false, detalle = false;
+        std::int64_t total[2] = {}, libre[2] = {};   // 0 la consola, 1 la microSD
+        std::vector<Ocupa> juegos[2], homebrew;
+        std::uint64_t album = 0, propias = 0;
+    } m_alm, m_almNuevo;                             // (m_almNuevo y m_almFresco, con m_mu)
+    bool m_almFresco = false;
+    int m_almPide = 0;                               // 1 los totales, 2 todo
+    std::atomic<bool> m_almCorta{false};
+    std::future<void> m_almJob;
+    void ajAlmacen();
+    void abrirAlmacen();
+    void pasoAlmacen();
+    Fila filaAlmacen(int d);
+    // Ahorro de batería
+    void ponerAhorro(bool si);
+    Fila filaAhorro();
+    void ponerQuietud() { m_ui.quietud = !m_aj.movimiento || m_aj.ahorro; }
+    void cambiarAnimaciones();
+    // Del teléfono
+    noua::Telefono m_tel;
+    std::shared_ptr<const noua::Qr> m_telQr;
+    std::string m_telUrl, m_telFallo;
+    noua::Telefono::Clase m_telClase = noua::Telefono::Imagenes;
+    std::function<void()> m_telAtras;
+    int m_telVan = 0, m_telN = 0;
+    bool m_telMusica = false;
+    std::vector<std::future<void>> m_telJobs;
+    std::future<int> m_claveJob; // ¿sirve la que llegó?
+    std::string m_claveLlega;
+    int m_claveEstado = 0;       // noua::Telefono::Prueba
+    std::uint64_t m_telDesde = 0, m_telOtra = 0; // cuándo se abrió el código, y cuándo volver a intentarlo
+    void pasoClave();
+    void ponClave(const std::string& k);
+    void bajarOtraVez();
+    void abrirTelefono(noua::Telefono::Clase c, std::function<void()> atras);
+    void prenderTelefono();
+    void ajTelefono();
+    void ajPasar();
+    void pasoTelefono();
     void reiniciar();
     void pedirClave();
     void ponerTema();
     Fila filaTema(std::function<void()> atras);
     void elegirTema(std::function<void()> atras);
     void ajBloqueo();
+    void ajWidgets();
+    bool conWidget(noua::Widget::Clase c) const { return std::find(m_aj.widgets.begin(), m_aj.widgets.end(), static_cast<int>(c)) != m_aj.widgets.end(); }
+    bool m_almBloq = false; // ya se midió el espacio en este bloqueo
     void desactivar();
     void ajColor(std::function<void()> atras);
     noua::C colorPropio() const;
@@ -189,6 +250,13 @@ private:
     Galerias m_gal;
     std::vector<std::future<void>> m_galJobs;
     std::future<bool> m_guarda;
+    std::future<Cruda> m_recJob;
+    std::future<Cortada> m_corteJob;
+    std::shared_ptr<const Cruda> m_recPx;
+    std::unique_ptr<nxui::Texture> m_recTex;
+    bool m_recAbierto = false, m_recFallo = false;
+    std::uint64_t m_recId = 0;
+    int m_recQ = 0;
     std::uint64_t m_guardaId = 0;
     Arte m_guardaCual = Arte::Caratula;
     std::string m_guardaDe;                    // de dónde salió; vacío: la original
@@ -198,6 +266,7 @@ private:
     noua::Cola<Pedido> m_pedidos;
     std::deque<Llegada> m_llegadas;
     std::vector<std::thread> m_hilos;
+    std::atomic<bool> m_seVe{false}, m_desperto{false};
     std::atomic<bool> m_fin{false}, m_redLista{false}, m_dormida{false}, m_24{true};
     int m_dormirEn = 0; // al irse a dormir: cuántos cuadros faltan (antes se dibuja el bloqueo)
     bool m_red = false;
@@ -240,11 +309,11 @@ private:
     std::function<void()> m_musicaAtras;
     std::string firmaMusica() const;   // si cambia, el reproductor se vuelve a armar
     std::string m_firmaMusica;
+    int m_segVisto = -1;                               // el segundo de la canción que se ve
     std::string m_cancionPanel;                        // la canción que dice el panel rápido: si cambia, se vuelve a armar
     std::string m_mueve;                       // Panel rápido: la opción que se está moviendo
     // La foto del usuario como fondo
     struct Foto { std::string ruta, nombre; bool captura = false; std::unique_ptr<nxui::Texture> t; };
-    struct Cruda { std::vector<std::uint8_t> px; int w = 0, h = 0; std::string ruta; };
     Tex foto() override { return m_foto.get(); }
     void verFondo();                           // pasa lo elegido a la pantalla y pide la foto si hace falta
     void usarFoto(bool inicio);
@@ -287,11 +356,17 @@ private:
     bool m_pruebas = false;                     // versión de prueba (pruebas.txt): trae el modo desarrollador
     bool dev() const { return m_pruebas && m_aj.desarrollador; } // modo desarrollador: idioma a elegir, sonidos de Wii U y actualizar desde tu computadora
     void ponerDesarrollador(bool si);
+    std::atomic<std::uint32_t> m_datos{0};      // los datos de la cápsula, cuatro bits cada uno (su clase más 1); 0: apagada, no se lee nada
+    std::atomic<std::uint32_t> m_datosW{0};     // los que piden los widgets del bloqueo mientras se ve, un bit cada uno
+    std::atomic<int> m_fps{0};                  // de nouaNX, mientras algo se mueve; quieto casi no dibuja, y se queda el último
+    std::uint64_t m_fpsN = 0, m_fpsT = 0, m_fpsSuma = 0; int m_fpsC = 0;
+    void ponerDatos();
+    void ajCapsula();
     std::atomic<int> m_lengua{0};               // 0 español, 1 inglés, 2 portugués (la fecha la arma otro hilo)                         // empieza, cambia o calla la música según los ajustes          // abierto todo el tiempo: abrirlo y cerrarlo cada 0.12 s atoraba el panel rápido
     std::uint64_t m_cuadro0 = 0, m_dibujo0 = 0; // para el registro de cuadros lentos
     int m_subidas = 0;              // imágenes subidas en este cuadro
     std::vector<std::string> m_lentos; float m_lentosEn = 0;
-    void lento(float msUpd, float msDib);
+    void lento(float msUpd, float msDib, float msGpu);
     std::uint64_t m_medT = 0, m_medC = 0;
     std::string m_medMem, m_medFps;
     std::future<Rapido> m_rapidoJob;

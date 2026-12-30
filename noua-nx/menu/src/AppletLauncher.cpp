@@ -1,5 +1,6 @@
 #include "AppletLauncher.hpp"
 #include "DebugLog.hpp"
+#include "Library.hpp"
 #include "ordenes.hpp"
 #include <comun/smi_protocol.hpp>
 #include <switch.h>
@@ -45,6 +46,7 @@ void AppletLauncher::setStartupStatus(uint64_t suspendedTitleId, bool appRunning
 }
 
 bool AppletLauncher::preparePowerAction() {
+    bib::saveBrightness(true); // antes de apagar, reiniciar o suspender
     if (!m_cb.beforePowerAction)
         return true;
     if (m_cb.beforePowerAction())

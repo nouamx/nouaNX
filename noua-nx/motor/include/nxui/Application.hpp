@@ -74,6 +74,8 @@ public:
     }
     // Off: every frame is drawn even when nothing moves (render tiers off).
     void setIdleThrottle(bool on) { m_idleThrottle = on; }
+    // nouaNX: one frame every two turns at most (~30 Hz), to spend less battery.
+    void setHalfRate(bool on) { m_halfRate = on; }
     bool renderEnabled() const    { return m_renderEnabled; }
 
     /// Render tiers. Input and update always run every ~16 ms; what changes
@@ -87,7 +89,7 @@ public:
     ///  - deep (kDeepAfter s, activities that opt in): only after
     ///    requestRedraw(), plus a safety frame each second.
     static constexpr float kCalmAfter = 3.f;
-    static constexpr float kDeepAfter = 30.f;
+    static constexpr float kDeepAfter = 3.f; // nouaNX: sin pasar por el nivel intermedio; el menú avisa cuando algo cambia
     /// Draw the next turn even if the screen is idle (something changed).
     void requestRedraw() { m_redrawRequested = true; }
     /// In the deep idle tier: freeze decorations (also told by onIdleDeep).
@@ -106,6 +108,7 @@ public:
     bool sleeping() const    { return m_sleeping; }
 
 private:
+    bool m_halfRate = false;
     void wakeRendering() { m_quietSeconds = 0.f; m_redrawRequested = true; }
     bool shouldPresent(float dt);
     void setDeepIdle(bool deep);

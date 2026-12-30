@@ -460,11 +460,22 @@ void Renderer::restoreRenderTarget() {
     updateProjection();
 }
 
-void Renderer::captureGlass() {
+void Renderer::captureGlass(const Rect* zone) {
     if (!m_gpu.offscreenReady()) return;
+    constexpr float kSlack = 110.f; // what the edge lens reaches (58) plus what two blur passes spread (40)
+    constexpr float W = GpuDevice::FB_WIDTH / 2, H = GpuDevice::FB_HEIGHT / 2;
+    m_blurZone = false;
+    if (zone) {
+        const float x0 = std::clamp(std::floor((zone->x - kSlack) / 2), 0.f, W), x1 = std::clamp(std::ceil((zone->right() + kSlack) / 2), 0.f, W);
+        const float y0 = std::clamp(std::floor((zone->y - kSlack) / 2), 0.f, H), y1 = std::clamp(std::ceil((zone->bottom() + kSlack) / 2), 0.f, H);
+        if (x1 <= x0 || y1 <= y0) return;
+        m_blurZone = (x1 - x0) * (y1 - y0) < W * H * 0.95f;
+        m_blurClip = DkScissor{(uint32_t)x0, (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0)};
+    }
     captureToOffscreen(false, m_glassBlur);
     copyOffscreen(m_glassBlur, m_glassSharp);
     applyBlur(2.5f, 2, m_glassBlur);
+    m_blurZone = false;
 }
 
 void Renderer::captureToOffscreen(bool reuseIfValid, int target) {
@@ -498,6 +509,11 @@ void Renderer::captureToOffscreen(bool reuseIfValid, int target) {
         (uint32_t)GpuDevice::FB_HEIGHT / 2,
         1,
     };
+    if (m_blurZone) {
+        const uint32_t ex = m_gpu.width() * 2 / GpuDevice::FB_WIDTH, ey = m_gpu.height() * 2 / GpuDevice::FB_HEIGHT; // 2 at 720p, 3 at 1080p
+        srcRect = {m_blurClip.x * ex, m_blurClip.y * ey, 0, m_blurClip.width * ex, m_blurClip.height * ey, 1};
+        dstRect = {m_blurClip.x, m_blurClip.y, 0, m_blurClip.width, m_blurClip.height, 1};
+    }
     cmd.blitImage(src, srcRect, dst, dstRect, 0);
 
     // Barrier: ensure the blit completes before subsequent reads of offscreen 0
@@ -534,6 +550,7 @@ void Renderer::copyOffscreen(int srcTarget, int dstTarget) {
         (uint32_t)GpuDevice::FB_HEIGHT / 2,
         1,
     };
+    if (m_blurZone) rect = {m_blurClip.x, m_blurClip.y, 0, m_blurClip.width, m_blurClip.height, 1};
     cmd.blitImage(src, rect, dst, rect, 0);
     cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
 }
@@ -712,6 +729,7 @@ void Renderer::applyBlur(float radius, int passes, int target) {
     for (int p = 0; p < passes; ++p) {
         // H blur: off0 -> off1
         bindRenderTarget(1);
+        if (m_blurZone) m_gpu.cmdBuf().setScissors(0, m_blurClip);
         m_gpu.cmdBuf().clearColor(0, DkColorMask_RGBA, 0.f, 0.f, 0.f, 0.f);
         useShader(ShaderProgram::BlurH);
         FsUniforms fs = {};
@@ -729,6 +747,7 @@ void Renderer::applyBlur(float radius, int passes, int target) {
 
         // V blur: off1 -> target
         bindRenderTarget(target);
+        if (m_blurZone) m_gpu.cmdBuf().setScissors(0, m_blurClip);
         m_gpu.cmdBuf().clearColor(0, DkColorMask_RGBA, 0.f, 0.f, 0.f, 0.f);
         useShader(ShaderProgram::BlurV);
         pushFsUniforms(fs);

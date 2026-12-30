@@ -411,6 +411,8 @@ bool Application::shouldPresent(float dt) {
     else
         present = m_sinceLastPresent >= 1.f;       // deep: a safety frame each second
 
+    if (m_halfRate && m_turnsSincePresent == 0 && m_presentedFrames > 0) present = false; // what asked for it stays asked
+
     if (present) {
         m_redrawRequested = false;
         m_turnsSincePresent = 0;

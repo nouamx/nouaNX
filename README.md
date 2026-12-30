@@ -86,6 +86,10 @@ gratuita:
 3. En la consola, ve a Ajustes > Pestañas y juegos > Carátulas > **Clave de SteamGridDB**, escríbela y presiona +.
 4. Ahí mismo, elige **Descargar todo otra vez**. Las imágenes aparecen conforme pasas por tus juegos.
 
+**¿No quieres escribirla con el control?** En esa misma pantalla, elige **Poner la clave con el teléfono** y escanea el
+código QR: la página te lleva a sacar la clave y la envía a la consola. El teléfono y la consola deben estar en la misma
+red Wi-Fi. El tutorial también te muestra ese código.
+
 **¿No ves los fondos?** En Ajustes > Apariencia > Fondo de pantalla, elige **Imagen de cada juego**.
 
 **¿Quieres otra imagen?** Ponte sobre el juego, presiona + y entra a **Cambiar imágenes**. También puedes usar las tuyas:

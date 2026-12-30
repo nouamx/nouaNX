@@ -4,23 +4,25 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "Qr.hpp"
 
 namespace noua {
 
 struct R { float x = 0, y = 0, w = 0, h = 0; };
 struct C { float r = 1, g = 1, b = 1, a = 1; };
 using Tex = const void*;
-enum Fuente { F192, F33, F30, F24, F21, F20, F20m, F18, F16, F14, kFuentes };
+enum Fuente { F192, F40, F33, F30, F24, F21, F20, F20m, F18, F16, F14, kFuentes };
 
 class Lienzo {
 public:
     virtual ~Lienzo() = default;
     virtual void fondo(Tex a, Tex b, float mezcla, float par, float velo) = 0; // velo: cuánto se oscurece
     virtual void capa(int n) = 0; // qué copia se usa y se captura: 0 el fondo, 1 un panel, 2 una pregunta
-    virtual void capturar() = 0; // lo dibujado hasta ahora pasa a ser lo que se ve tras el cristal
+    virtual void capturar(const R* zona = nullptr) = 0; // (zona: solo hará falta ahí) lo dibujado hasta ahora pasa a ser lo que se ve tras el cristal
     virtual void cristal(R r, float rad, float tinte, float luz, float alfa, float blanco, float claro, C tono, C tono2, float liso) = 0; // claro: 0 esmerilado, 1 transparente; liso: solo el color, sin lo de atrás
     virtual void lente(R r, float rad, float zoom, float dobla, float alfa) = 0; // una gota transparente: aumenta y dobla lo ya dibujado
     virtual void recorte(const R* r) = 0; // lo siguiente solo se ve dentro de r; nullptr: ya no
@@ -70,13 +72,23 @@ struct Galeria { // las imágenes que puede llevar una tarjeta en un lugar (mini
     std::string nada;             // por qué no hay más que la original
 };
 struct Usuario { std::string nombre; Tex foto = nullptr; };
+struct Dato { // uno de los de la cápsula de información
+    enum Clase { Temperatura, MicroSD, Consola, Ram, RamNoua, Fps, Encendida, Ip, kClases } clase = Temperatura;
+    std::string texto;
+    bool operator==(const Dato&) const = default;
+};
 struct Estado {
     std::string hora, fecha, bateria;
     bool cargando = false, wifi = true;
     int carga = 100;
     int senal = 3;                // la del Wi-Fi, de 1 a 3
     float descarga = -1;          // una actualización: de 0 a 1 mientras baja, 1 ya lista; -1 ninguna
+    bool ahorro = false;          // el ahorro de batería: la pila, en amarillo
     bool nueva = false;           // hay una versión nueva, todavía sin bajar
+    std::string corta;            // la fecha con el día abreviado, para la barra de arriba
+    std::vector<Dato> datos;      // los de la cápsula de información, en su orden; los que no se saben no vienen
+    std::string lee[Dato::kClases]; // lo último que se leyó de cada uno, para los widgets
+    float ram = -1;                 // qué parte de la RAM de la consola está en uso
 };
 
 struct Fila { // una opción de un panel
@@ -102,7 +114,19 @@ struct Fila { // una opción de un panel
     bool cabeza = false;                  // la primera, en lugar del título: nombre grande, sub abajo y su progreso ("1:24 / 3:41")
     bool fija = false;                    // las últimas: quedan abajo del panel, sin recorrerse con lo demás
     bool arriba = false;                  // las primeras: quedan arriba del panel, y lo demás se desliza abajo de ellas sin taparlas
+    std::shared_ptr<const Qr> qr;         // Dato: un código para leerlo con el teléfono
     bool parrafo = false;                 // Dato: el nombre es un texto largo, en varios renglones
+};
+
+struct Widget { // un recuadro de la pantalla de bloqueo
+    enum Clase { Calendario, Seguir, Musica, MasJugados, Bateria, Espacio, Rendimiento, kClases } clase = Calendario;
+    struct Renglon { std::string nombre, dato; float barra = -1; Tex foto = nullptr; };
+    std::string titulo, sub;      // Calendario: el mes y el día de la semana; Seguir: el juego y sus horas; Musica: la canción y por dónde va
+    Tex foto = nullptr;
+    float barra = -1;             // de 0 a 1
+    bool activo = true;           // Musica: suena; Bateria: cargando
+    int dia = 1, primero = 0, dias = 31; // Calendario: hoy, en qué día cae el 1 (0 domingo) y cuántos tiene el mes
+    std::vector<Renglon> r;       // MasJugados, Espacio; Rendimiento: la RAM de la consola y la microSD (titulo: los grados)
 };
 
 class Consola {
@@ -117,12 +141,14 @@ public:
     virtual bool colores(const Elem& e, C out[2]) = 0;    // los de su imagen; false: todavía no se sabe o no tiene
     virtual Ficha ficha(const Elem& e) = 0;
     virtual Estado estado() = 0;
+    virtual std::vector<Widget> widgets() { return {}; }  // los del bloqueo, hasta 4 y en orden; ninguno: la pantalla limpia
     virtual std::uint64_t milis() = 0;                    // el reloj del sistema, en ms: el mismo que usa la luz del botón HOME
     virtual std::uint64_t abierto() = 0;                  // la tarjeta del juego en pausa, 0 = ninguno
     virtual std::string nombreAbierto() = 0;
     virtual bool lanzar(const Elem& e) = 0;               // al terminar la animación
     virtual bool reanudar() = 0;
     virtual void cerrarJuego(std::function<void()> luego) = 0;
+    virtual void abrirEncima(const Elem&) = 0; // un homebrew, sin cerrar el juego en pausa
     virtual void menos() = 0;                 // el botón −: en Homebrew, ver los ocultos; en lo demás, lo que eligió el usuario
     virtual std::string nombreMenos() = 0;    // lo que eligió
     virtual std::string puedeAbrir(const Elem& e) = 0;    // "" = sí; si no, por qué no
@@ -130,6 +156,14 @@ public:
     virtual bool abrirImagenes(const Elem& e) = 0;        // empieza a buscarlas; false: ahora no se puede
     virtual Galeria imagenes(const Elem& e, Arte q) = 0;
     virtual void elegirImagen(const Elem& e, Arte q, int i) = 0; // 0: la original
+    // Recortar una de esas imágenes: se abre completa en otro hilo y se guarda solo el pedazo que se eligió
+    struct Entera { Tex t = nullptr; int w = 0, h = 0; bool fallo = false; };
+    virtual bool abrirRecorte(const Elem&, Arte, int) { return false; } // false: ahora no se puede
+    virtual Entera recorte() { return {}; }               // t nullptr: viene en camino
+    virtual void guardarRecorte(R) {}                     // de 0 a 1, sobre la imagen entera
+    virtual void cerrarRecorte() {}
+    virtual void desdeTelefono() {}                       // pasar imágenes del teléfono a esta lista
+    virtual bool quienJuega(const Elem&, std::function<void()>) { return false; } // true: lo pregunta, y al contestar sigue
     virtual void restablecer(const Elem& e) = 0;
     virtual void renombrar(const Elem& e) = 0;
     virtual void fijar(const Elem& e) = 0;
@@ -151,6 +185,8 @@ public:
     virtual std::vector<Fila> panelUsuarios() = 0;
     virtual std::string usuario() = 0;
     virtual void sonido(const char* cual) = 0;
+    struct ClaveQr { std::shared_ptr<const Qr> qr; std::string url, fallo; int estado = 0; bool hay = false; }; // estado: Telefono::Prueba; hay: ya tenía una
+    virtual ClaveQr claveQr() { return {}; }             // el código para poner la clave de las imágenes, al final del tutorial
     virtual void finTutorial() {}                        // se terminó o se omitió
 };
 
@@ -182,7 +218,9 @@ public:
     void abrirPanel(std::string titulo, std::vector<Fila> f, bool izquierda, std::function<void()> atras = nullptr); // atras: lo que hace B
     void abrirAjustes(std::vector<Fila> secciones);
     int filaElegida() const { return m_panel.i; }
+    bool enAjustes() const { return m_panel.abierto && m_panel.grande; }
     void elegirFila(int i) { if (i >= 0 && i < static_cast<int>(m_panel.f.size())) m_panel.i = i; }
+    void oscurecer() { m_panel.solo = true; } // lo que rodea al panel abierto; abrir otro lo quita
     void alTeclear(std::function<bool(Boton)> f) { m_panel.tecla = std::move(f); } // del panel abierto; abrir otro lo quita // el panel grande: las secciones a la izquierda y la elegida a la derecha
     const std::string& panel() const { static const std::string nada; return m_panel.abierto ? m_panel.titulo : nada; }
     // El teclado. `f` recibe el texto al terminar; cancelar no avisa.
@@ -197,16 +235,19 @@ public:
     bool bloqueada() const { return m_bloq; }
     bool apagar(float dt);                     // la pantalla se va a negro antes de suspender; true: ya está negra
     void encender();                           // y al despertar aparece desde el negro
-    void tutorial();                           // el recorrido para aprender a usar la interfaz
+    void tutorial(bool fijo = false);                           // el recorrido para aprender a usar la interfaz
     bool enTutorial() const { return m_tut.abierto; }
-    bool rAbreRapido() const { return (!m_tut.abierto || m_tut.paso == kTAjustes) && m_lanza <= 0 && !m_bloq && !m_tec.abierto && !m_menu.abierto && !m_panel.abierto; } // R, aquí, abriría el panel rápido
+    bool enTutClave() const { return m_tut.abierto && m_tut.paso == kTClave; } // se ve su código
+    bool rAbreRapido() const { return (!m_tut.abierto || m_tut.paso == kTAjustes) && m_lanza <= 0 && !m_bloq && !m_tec.abierto && !m_rec.abierto && !m_menu.abierto && !m_panel.abierto; } // R, aquí, abriría el panel rápido
     void preguntar(std::string titulo, std::vector<Fila> f);
     bool cerrarTodo();                         // true si había algo abierto
     void regresar();                           // no se abrió: de vuelta al menú
     bool animando() const;
+    bool pideCuadro() const { return m_reloj >= m_proximo; } // sin animación, pero ya toca dibujar otra vez (cursor, destellos, texto que se recorre)
+    void detras() { m_ca = nullptr; m_copiaP = m_copiaM = m_copiaT = m_copiaB = -1; m_proximo = 0; } // cambió algo que se ve: las copias para el cristal ya no sirven
     bool quieta() const { return escenaQuieta(); } // nada se desliza ni se desbloquea
     bool ocupada() const { return m_lanza > 0; }
-    void refrescar() { colocar(); }            // cambió algo de lo que se muestra
+    void refrescar() { colocar(); detras(); }            // cambió algo de lo que se muestra
     const Elem* actual() const;
     const std::vector<Elem>& pagina(int i) const { return m_pag[i]; }
     bool fotoInicio = false;                   // el fondo es la foto del usuario, no la imagen de cada juego
@@ -220,11 +261,18 @@ public:
     const std::vector<Elem>& visibles() const { return m_pag[m_p]; }
     int elegido() const { return m_sel[m_p]; }
     bool enOpciones() const { return m_det; }
+    bool recortando() const { return m_rec.abierto; }
+    void galeriaEn(Arte q, int i) { m_galC[static_cast<int>(q)] = i; m_galLibre[static_cast<int>(q)] = false; m_proximo = 0; } // la elegida en ese renglón
+    void galeriaEntra(Arte q) { if (int& c = m_galC[static_cast<int>(q)]; c > 0) ++c; m_proximo = 0; } // llegó otra junto a la original
     int brilloSim = 100;                       // solo la vista previa
     Bloqueo vista = Bloqueo::Color;            // el fondo de la pantalla de bloqueo
     bool verTiempo = true;                     // el tiempo jugado bajo el nombre de un juego
     bool verticales = false;                   // la vista del inicio: tarjetas verticales con su carátula
     bool tocaDesbloquea = true;                // tocar la pantalla de bloqueo la desbloquea
+    std::string frase;                         // el texto propio bajo el reloj del bloqueo
+    bool fechaBloqueo = true;                  // la fecha bajo ese reloj
+    bool datosArriba = false;                  // la cápsula de información, arriba al centro
+    bool datosBloqueo = false;                 // y también en la pantalla de bloqueo
     bool ampm = true;                          // a.m. o p.m. junto al reloj del bloqueo
     bool quietud = false;                      // sin animaciones
 
@@ -252,11 +300,14 @@ private:
         bool libre = false;      // recorrido con el dedo: no sigue a lo elegido
         std::function<void()> atras;
         std::function<bool(Boton)> tecla; // si la toma, el panel no hace lo suyo (mover una opción)
+        bool solo = false;       // pide una respuesta: lo demás se oscurece
         bool grande = false;     // Ajustes: a toda la pantalla, con sus secciones a la izquierda
         bool enLado = false;     // grande: lo elegido está en las secciones
         Muelle g;                // 0 el panel de siempre, 1 grande
     };
     struct Teclado {
+        bool dedo = false;  // se escribe tocando: la tecla se ilumina solo al tocarla. Las flechas o A traen de vuelta el marco
+        float brilla = 0;   // lo que le queda de luz a la tecla recién tocada
         std::string titulo, guia, texto;
         int max = 64, f = 1, c = 0;
         bool abierto = false, simbolos = false;
@@ -268,12 +319,14 @@ private:
     enum Op { Jugar, Imagenes, Nombre, Fijar, EnJuegos, EnHomebrew, Visible, EnColecciones, Restablecer, Borrar }; // Visible: un juego, en Juegos
     struct Zona { R r; std::function<void()> f; };
     struct ZonaBarra { R r; Panel* p; int i; float x, w; }; // x, w: donde va de 0 a 1
-    enum class Gesto { Nada, Toque, Muerto, Barra, Lista, Panel, Dock, Fila, Todo, Galeria };
+    enum class Gesto { Nada, Toque, Muerto, Barra, Lista, Panel, Dock, Fila, Todo, Galeria, Recorte };
 
     // El tutorial va encima de la interfaz de verdad: señala un control, espera a que se use y cuenta qué hace.
-    enum PasoTut { kTHola, kTMover, kTPestanas, kTTodo, kTOpciones, kTMenos, kTRapido, kTAjustes, kTFin };
+    enum PasoTut { kTHola, kTMover, kTPestanas, kTTodo, kTOpciones, kTMenos, kTRapido, kTAjustes, kTBloqueo, kTCapsula, kTClave, kTFin };
     struct Tutorial {
         bool abierto = false, hecho = false; // hecho: ya usó lo que se le pidió
+        bool salto = false;                  // la tarjeta cambia de tamaño: el texto espera ya en su lugar, sin moverse con ella
+        bool fijo = false;                   // no se puede omitir: solo termina al llegar al final
         int paso = 0, base = 0, pag = 0;     // base: cómo estaba al empezar el paso; pag: la pestaña en la que se practica
         std::vector<int> pasos;              // los que tocan (sin juegos, algunos no)
         float t = 0;                         // desde que cambió el texto
@@ -309,6 +362,14 @@ private:
     Muelle m_galE, m_galX[3];               // m_galE: 0 las opciones, 1 las imágenes
     int m_galG = 0;                         // el renglón que lleva el dedo
     void botonGaleria(Boton b);
+    // Recortar: el marco se queda quieto y la imagen se mueve y crece detrás.
+    struct Recorte { bool abierto = false; Arte q = Arte::Miniatura; Consola::Entera im; Muelle e, x, y, z; } m_rec; // x, y: el centro del marco sobre la imagen (0..1); z: aumento
+    R marcoRecorte() const;
+    void botonRecorte(Boton b);
+    void mueveRecorte(float dx, float dy, bool dedo); // en píxeles de la pantalla
+    void acotaRecorte();
+    void cierraRecorte();
+    void dibujaRecorte(Lienzo& l);
     void dibujaGaleria(Lienzo& l, C txt, float a);
     static R renglonGaleria(int f);
     int m_cambio = 0; // 1 entra a Ver todo, 2 sale
@@ -323,6 +384,12 @@ private:
     void entibiar(Lienzo& l);
     float m_tibio = 0;
     int m_tibias = 0;
+    void pronto(float s) { m_proximo = std::min(m_proximo, m_reloj + s + .001f); }
+    float m_proximo = 0;                // cuándo hace falta el siguiente cuadro, si nada se mueve
+    std::uint32_t m_cuadro = 0;
+    bool m_corrio = false;              // en este cuadro hay un texto recorriéndose
+    bool m_copiaPz = false;             // la del panel es solo de su zona
+    float m_copiaB = -1; Tex m_fbB = nullptr; // lo mismo para el bloqueo
     float m_copiaP = -1, m_copiaM = -1; // cuándo se copió lo de atrás (-1: hace falta)
     bool panelVisible() const { return m_panel.abierto || !m_panel.e.quieto(.0008f) || !m_panel.b.quieto(.0008f); }
     void dibujaFoco(Lienzo& l, R r, float rad, float a);
@@ -355,6 +422,7 @@ private:
     Muelle m_ladoY;               // cuánto va recorrida su lista
     bool m_foLado = false;        // dónde estaba lo elegido: en las secciones o en el panel
     Panel* m_gLista = &m_panel;   // la lista que lleva el dedo
+    void alInicio(); // el panel, desde arriba y en lo primero que se elige
     bool m_entraAj = false;       // abriendo una sección: el panel sigue grande
     bool m_mudo = false;          // cambiando de sección con las flechas: sin el sonido de abrir
     R finPanel() const;           // dónde queda el panel abierto
@@ -427,6 +495,7 @@ private:
     void borrarLetra();
     void dibujaTeclado(Lienzo& l);
     void dibujaBloqueo(Lienzo& l);
+    void dibujaWidget(Lienzo& l, const Widget& w, R r, float a);
     R tarjetaBloqueo() const;
     void mideDock(Lienzo& l);
     void dock(Lienzo& l, R r, float a);
@@ -438,6 +507,7 @@ private:
     void dibujaTarjeta(Lienzo& l, int i, float abre = 0); // abre 0..1: hasta llenar la pantalla
     void dibujaColeccion(Lienzo& l, const Elem& e, R r, float rad, float a);
     void dibujaOpciones(Lienzo& l, const Ficha3& t, C txt, float activa);
+    void capsulaDatos(Lienzo& l, float a);
     void dibujaArriba(Lienzo& l);
     float capsulaUsuario(Lienzo& l, float a, float sube, float pista, bool cristal = true); // devuelve su ancho
     void capsulaEstado(Lienzo& l, float a, float sube, float pista, bool cristal = true, float bat = 1);
@@ -447,9 +517,11 @@ private:
     void dibujaBoton(Lienzo& l, Panel& p, int i, R r, float a);
     void dibujaFila(Lienzo& l, Panel& p, int i, R r, float a);
     void corre(Lienzo& l, const std::string& s, float x, float cy, Fuente f, C c, float w, bool elegida, bool traduce = true);
-    std::unordered_map<std::size_t, std::pair<float, float>> m_corren; // texto que se recorre: cuándo empezó y cuándo se vio
+    std::unordered_map<std::size_t, std::pair<float, std::uint32_t>> m_corren; // texto que se recorre: cuándo empezó y el último cuadro en que se vio
     void zona(R r, std::function<void()> f) { m_zonas.push_back({r, std::move(f)}); }
 };
+
+std::string textoHoras(std::uint64_t segundos); // "42 h jugadas"
 
 // Para ordenar por nombre: sin mayúsculas, acentos ni signos al inicio; la ñ va después de la n.
 std::string claveOrden(const std::string& s);

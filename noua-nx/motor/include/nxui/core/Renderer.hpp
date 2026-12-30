@@ -135,7 +135,7 @@ public:
     void captureToOffscreen(bool reuseIfValid = false, int target = 0);
     // nouaNX: qué copia de lo de atrás usa el cristal: 0 el fondo, 1 un panel, 2 una pregunta.
     void setGlassLayer(int layer) { m_glassBlur = layer ? 2 + layer * 2 : 0; m_glassSharp = layer ? 3 + layer * 2 : 2; }
-    void captureGlass();
+    void captureGlass(const Rect* zone = nullptr); // zone: only this part is copied and blurred (the glass will only look there)
     void copyOffscreen(int srcTarget, int dstTarget);
     void drawOffscreen(int target, const Rect& dest, const Color& tint = Color::white());
     void drawOffscreenRounded(int target, const Rect& dest, float radius,
@@ -148,6 +148,7 @@ public:
                        const Color& tone = Color(0.f, 0.f, 0.f, 0.f), const Color& tone2 = Color(0.f, 0.f, 0.f, 0.f), float smooth = 0.f);
     // nouaNX: la gota de noua_lente_fsh.glsl, sobre lo que ya se dibujó (copia solo ese pedazo, en el destino 3).
     void drawNouaLens(const Rect& r, float radius, float zoom, float bend, float opacity);
+    bool m_blurZone = false; DkScissor m_blurClip{}; // captureGlass's zone, in the half-size targets' pixels
     void applyBlur(float radius = 1.0f, int passes = 2, int target = 0);
     void applyWave(float time, float amplitude, float frequency);
 

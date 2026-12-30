@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <atomic>
+#include "DebugLog.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <map>
@@ -958,6 +959,11 @@ std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool
     return gameIcon(game);
 }
 
+int steamGridDbKeyStatus(const std::string& key) {
+    std::string body;
+    const long r = get(std::string(kSteamGridDb) + "/search/autocomplete/zelda", body, {"Authorization: Bearer " + key, "Accept: application/json"});
+    return r == 200 ? 1 : r == 401 || r == 403 ? 0 : -1;
+}
 std::vector<std::uint8_t> backgroundArt(const Game& game, const std::string& key, ArtKind& kind) {
     kind = ArtKind::Icon;
     if (!game.action.empty()) return std::vector<std::uint8_t>{};
@@ -1281,24 +1287,35 @@ std::vector<TitleChoice> myPictures(size_t max) {
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") files.push_back(e.path().string());
     }
-    std::sort(files.begin(), files.end());
+    std::map<std::string, std::filesystem::file_time_type> when;
+    for (const std::string& f : files) { std::error_code e2; when[f] = std::filesystem::last_write_time(f, e2); }
+    std::sort(files.begin(), files.end(), [&](const std::string& a, const std::string& b) { return when[a] != when[b] ? when[a] > when[b] : a < b; });
     std::vector<TitleChoice> out;
     for (const std::string& file : files) {
         if (out.size() >= max) break;
-        const std::vector<std::uint8_t> data = readFile(file);
-        int w = 0, h = 0;
-        stbi_uc* px = data.empty() ? nullptr : decodePicture(data.data(), static_cast<int>(data.size()), w, h);
-        if (!px) continue; // (too big, or not a picture)
         TitleChoice c;
-        c.file = file;
-        c.rgba.assign(px, px + static_cast<size_t>(w) * h * 4);
-        stbi_image_free(px);
-        shrink(c.rgba, w, h, 160);
-        c.w = w;
-        c.h = h;
-        out.push_back(std::move(c));
+        if (pictureChoice(file, c)) out.push_back(std::move(c));
     }
     return out;
+}
+bool pictureChoice(const std::string& file, TitleChoice& c) {
+    const std::vector<std::uint8_t> data = readFile(file);
+    int w = 0, h = 0;
+    stbi_uc* px = data.empty() ? nullptr : decodePicture(data.data(), static_cast<int>(data.size()), w, h);
+    if (!px) return false; // (too big, or not a picture)
+    c.file = file;
+    c.rgba.assign(px, px + static_cast<size_t>(w) * h * 4);
+    stbi_image_free(px);
+    shrink(c.rgba, w, h, 160);
+    c.w = w;
+    c.h = h;
+    return true;
+}
+std::vector<std::uint8_t> choiceBytes(const TitleChoice& c) {
+    if (!c.file.empty()) return readFile(c.file);
+    std::string data;
+    if (c.url.empty() || get(c.url, data) != 200) return {};
+    return {data.begin(), data.end()};
 }
 
 // The chosen picture's bytes: yours from the SD card, else downloaded. Only one
@@ -1520,6 +1537,7 @@ ConsoleSettings readConsoleSettings() {
 }
 
 
+static std::atomic<std::uint64_t> g_brightnessMoved{0}; // when it last changed; 0: nothing to save
 void writeConsoleSettings(const ConsoleSettings& s) {
     if (R_SUCCEEDED(setsysInitialize())) {
         setsysSetVibrationMasterVolume(std::clamp(s.vibration, 0.f, 1.f));
@@ -1533,8 +1551,12 @@ void writeConsoleSettings(const ConsoleSettings& s) {
         setsysExit();
     }
     if (R_SUCCEEDED(lblInitialize())) {
-        if (s.autoBrightness) lblEnableAutoBrightnessControl();
-        else lblDisableAutoBrightnessControl();
+        bool on = false;
+        if (R_FAILED(lblIsAutoBrightnessControlEnabled(&on)) || on != s.autoBrightness) {
+            if (s.autoBrightness) lblEnableAutoBrightnessControl();
+            else lblDisableAutoBrightnessControl();
+            g_brightnessMoved = armGetSystemTick(); // se guarda junto con el brillo
+        }
         lblExit();
     }
 }
@@ -1587,9 +1609,18 @@ bool setWifi(bool on) {
 
 void setBrightness(float level) {
     if (R_SUCCEEDED(lblInitialize())) {
-        lblSetCurrentBrightnessSetting(std::clamp(level, 0.05f, 1.f));
+        if (R_SUCCEEDED(lblSetCurrentBrightnessSetting(std::clamp(level, 0.05f, 1.f)))) g_brightnessMoved = armGetSystemTick();
         lblExit();
     }
+}
+void saveBrightness(bool now) {
+    const std::uint64_t moved = g_brightnessMoved;
+    if (!moved || (!now && armTicksToNs(armGetSystemTick() - moved) < 800'000'000ULL)) return;
+    if (R_FAILED(lblInitialize())) return; // still pending: tried again later
+    g_brightnessMoved = 0;
+    const Result rc = lblSaveCurrentSetting();
+    lblExit();
+    if (R_FAILED(rc)) DebugLog::log("[brillo] no se guardó: 0x%X", rc);
 }
 
 std::vector<User> listUsers() {

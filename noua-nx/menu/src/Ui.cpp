@@ -34,7 +34,7 @@ public:
     Tenue(Lienzo& l, float a) : m_l(l), m_a(a), m_si(a > .004f) {}
     void fondo(Tex a, Tex b, float m, float p, float v) override { m_l.fondo(a, b, m, p, v); }
     void capa(int n) override { m_l.capa(n); }
-    void capturar() override { m_l.capturar(); }
+    void capturar(const R* z) override { m_l.capturar(z); }
     void cristal(R r, float rad, float t, float luz, float a, float b, float cl, C c, C c2, float li) override { if (m_si) m_l.cristal(r, rad, t, luz, a * m_a, b, cl, c, c2, li); }
     void lente(R r, float rad, float z, float d, float a) override { if (m_si) m_l.lente(r, rad, z, d, a * m_a); }
     void recorte(const R* r) override { m_l.recorte(r); }
@@ -94,7 +94,7 @@ void bateria(Lienzo& l, float x, float cy, const Estado& e, C txt) {
     l.caja({x + 28.5f, cy - 2.5f, 2.5f, 5}, txt, 1);
     const bool tinta = txt.r < .5f;
     const float w = 19.f * lim(e.carga / 100.f);
-    l.caja({x + 4, cy - 3, std::max(3.f, w), 6}, alfa(e.cargando ? (tinta ? C{.08f, .5f, .2f, 1} : C{.55f, 1.f, .62f, 1}) : e.carga <= 15 ? (tinta ? C{.75f, .12f, .1f, 1} : C{1, .45f, .4f, 1}) : txt, txt.a), 1.5f);
+    l.caja({x + 4, cy - 3, std::max(3.f, w), 6}, alfa(e.cargando ? (tinta ? C{.08f, .5f, .2f, 1} : C{.55f, 1.f, .62f, 1}) : e.ahorro ? (tinta ? C{.72f, .46f, 0, 1} : C{1, .82f, .28f, 1}) : e.carga <= 15 ? (tinta ? C{.75f, .12f, .1f, 1} : C{1, .45f, .4f, 1}) : txt, txt.a), 1.5f);
 }
 void wifi(Lienzo& l, float cx, float cy, float t, C c, const Estado& e) { // lo que falta de señal, tenue
     cy -= t / 24; // en su archivo está un poco abajo del centro
@@ -396,7 +396,10 @@ bool Ui::esAbierto(const Elem& e) const { return e.id && e.id == con.abierto(); 
 std::string Ui::horas(const Elem& e, bool siempre) const {
     if (e.tipo != Tipo::Juego && !e.sub.empty()) return e.sub;
     if (!verTiempo && !siempre) return ""; // oculto solo en el inicio: en las opciones se ve
-    const std::uint64_t m = e.segundos / 60;
+    return textoHoras(e.segundos);
+}
+std::string textoHoras(std::uint64_t segundos) {
+    const std::uint64_t m = segundos / 60;
     if (m < 1) return "Sin jugar";
     return m < 60 ? std::to_string(m) + " min jugados" : std::to_string(m / 60) + " h jugadas";
 }
@@ -474,6 +477,7 @@ void Ui::armar() {
 }
 
 void Ui::colocar() {
+    m_proximo = 0;
     if (m_t.size() != lista().size()) armar();
     const int s = sel();
     const bool D = m_det;
@@ -558,8 +562,8 @@ bool Ui::animando() const {
         || !m_panel.fo.y.quieto() || !m_panel.fo.x.quieto() || !m_menu.fo.y.quieto() || !m_foD.y.quieto() || !m_foD.x.quieto()
         || !m_lev.quieto(.004f) || !m_gel.quieto(.01f) || !m_gsx.quieto(.1f) || !m_gsy.quieto(.1f) || !m_barL.quieto(.01f) || m_barT > 0
         || lejos(m_tono, m_tonoT) > .004f || lejos(m_tono2, m_tono2T) > .004f
-        || !m_claro.quieto(.004f) || !m_bloqE.quieto(.004f) || !m_tec.e.quieto(.004f) || !m_dv.quieto(.004f) || m_cas != (m_dv.t > 0 ? kCasFin : 0.f) || !m_lx.quieto() || !m_ds.quieto() || !m_nombre.quieto(.01f) || !m_col.quieto(.01f) || !m_par.quieto(.0002f)) return true;
-    if (m_respira || m_negro > 0) return true;
+        || !m_claro.quieto(.004f) || !m_bloqE.quieto(.004f) || !m_tec.e.quieto(.004f) || !m_rec.e.quieto(.004f) || !m_rec.x.quieto(.0004f) || !m_rec.y.quieto(.0004f) || !m_rec.z.quieto(.002f) || !m_dv.quieto(.004f) || m_cas != (m_dv.t > 0 ? kCasFin : 0.f) || !m_lx.quieto() || !m_ds.quieto() || !m_nombre.quieto(.01f) || !m_col.quieto(.01f) || !m_par.quieto(.0002f)) return true;
+    if (m_respira || m_negro > 0 || m_tec.brilla > 0) return true;
     if (!m_galE.quieto(.004f) || (m_gal && (m_galBusca || !m_galX[0].quieto() || !m_galX[1].quieto() || !m_galX[2].quieto()))) return true;
     if ((m_tut.abierto && (!m_tut.hecho || m_tut.t < .4f) && !m_bloq) || !m_tut.e.quieto(.004f) || !m_tut.luz.quieto(.004f) || !m_tut.barra.quieto(.004f) || !m_tut.x.quieto() || !m_tut.y.quieto() || !m_tut.h.quieto()) return true;
     for (const auto& t : m_t)
@@ -617,10 +621,22 @@ R Ui::finPanel() const {
     return {mez(x, 56.f, g), mez(28.f, 100.f, g), mez(400.f, W - 112.f, g), mez(664.f, 524.f, g)}; // grande: como la información de un juego
 }
 
+void Ui::alInicio() {
+    Panel& p = m_panel;
+    p.i = 0;
+    while (p.i + 1 < static_cast<int>(p.f.size()) && p.f[static_cast<size_t>(p.i)].clase == Fila::Dato) ++p.i;
+    p.desp = p.vel = 0;
+    p.libre = false;
+}
 void Ui::abrirPanel(std::string titulo, std::vector<Fila> f, bool izq, std::function<void()> atras) {
+    m_proximo = 0; // aunque sea el mismo panel, su contenido cambió
     if (!m_entraAj && !m_panel.abierto && m_panel.e.v < .5f) { m_panel.grande = m_panel.enLado = false; m_panel.g.fija(0); } // abre de nuevo: el de siempre
     if (m_panel.grande) izq = false;
     const bool mismo = m_panel.abierto && m_panel.titulo == titulo;
+    // En Ajustes siempre se entra por lo primero. Si solo se rehizo (se eligió algo ahí mismo), el cursor no se mueve.
+    const bool rehecho = m_panel.grande && !m_entraAj && m_panel.titulo == titulo;
+    const int iba = m_panel.i;
+    const float despIba = m_panel.desp;
     const int i = mismo ? std::min<int>(m_panel.i, std::max<int>(0, static_cast<int>(f.size()) - 1)) : 0;
     const bool cambia = !m_panel.abierto && m_panel.e.v > .9f && m_panel.izq == izq; // de un panel a otro: sin salir
     if (!mismo && !cambia && (!panelVisible() || m_panel.izq != izq)) { // (si apenas se cerraba, sigue desde donde iba)
@@ -629,6 +645,7 @@ void Ui::abrirPanel(std::string titulo, std::vector<Fila> f, bool izq, std::func
         m_casP = 0; }
     m_panel.atras = std::move(atras);
     m_panel.tecla = nullptr;
+    m_panel.solo = false;
     m_panel.titulo = std::move(titulo);
     m_panel.f = std::move(f);
     m_panel.izq = izq;
@@ -641,10 +658,12 @@ void Ui::abrirPanel(std::string titulo, std::vector<Fila> f, bool izq, std::func
         m_barP = nullptr;
         m_copiaP = -1;
         for (size_t k = 0; k < m_panel.f.size(); ++k)
-            if (m_panel.f[k].activa) m_panel.i = static_cast<int>(k);
+            if (m_panel.f[k].activa && !m_panel.grande) m_panel.i = static_cast<int>(k);
+        if (rehecho) { m_panel.i = std::clamp(iba, 0, std::max(0, static_cast<int>(m_panel.f.size()) - 1)); m_panel.desp = despIba; }
         if (m_panel.grande) m_casP = 0; // otra sección: sus renglones llegan uno tras otro
         if (!m_mudo) con.sonido("show_modal");
     }
+    if (m_panel.grande && m_entraAj) alInicio();
     while (m_panel.i + 1 < static_cast<int>(m_panel.f.size()) && m_panel.f[static_cast<size_t>(m_panel.i)].clase == Fila::Dato) ++m_panel.i;
     m_bat.t = m_panel.titulo == "Panel rápido";
     if (m_panel.e.v <= 0) m_bat.fija(m_bat.t); // al abrirse ya viene en la cápsula
@@ -652,10 +671,12 @@ void Ui::abrirPanel(std::string titulo, std::vector<Fila> f, bool izq, std::func
     if (quietud) m_panel.e.fija(1);
 }
 void Ui::preguntar(std::string titulo, std::vector<Fila> f) {
+    m_proximo = 0;
     m_menu = {};
     m_menu.de = m_panel.e.v > .4f || (m_det && m_di) ? m_rFoco : m_ult == Boton::X ? m_rX : m_rJugar;
     m_menu.titulo = std::move(titulo);
     m_menu.f = std::move(f);
+    for (size_t k = 0; k < m_menu.f.size(); ++k) if (m_menu.f[k].activa) m_menu.i = static_cast<int>(k);
     m_menu.abierto = true;
     m_casM = 0;
     m_menu.e.t = 1;
@@ -663,8 +684,9 @@ void Ui::preguntar(std::string titulo, std::vector<Fila> f) {
 }
 bool Ui::cerrarTodo() {
     if (m_bloq) return true; // HOME no desbloquea
-    if (m_tut.abierto) { cierraTutorial(); return true; }
+    if (m_tut.abierto) { botonTutorial(Boton::Home); return true; }
     if (m_tec.abierto) { m_tec.abierto = false; m_tec.e.t = 0; con.sonido("hide_modal"); return true; }
+    if (m_rec.abierto) { cierraRecorte(); con.sonido("hide_modal"); return true; }
     const bool algo = m_menu.abierto || m_panel.abierto || m_det || m_todo;
     m_menu.abierto = m_panel.abierto = false;
     m_menu.e.t = m_panel.e.t = 0;
@@ -738,14 +760,14 @@ void Ui::panelBoton(Panel& p, Boton b) {
                 abrirSeccion();
                 m_mudo = false;
                 p.enLado = true;
-            } else if ((b == Boton::A || b == Boton::Der) && algo) { p.enLado = false; con.sonido("navigation"); }
+            } else if ((b == Boton::A || b == Boton::Der) && algo) { alInicio(); p.enLado = false; con.sonido("navigation"); }
             else if (b == Boton::B || b == Boton::Home) cerrar();
             return;
         }
         const Fila* f = p.i >= 0 && p.i < n ? &p.f[static_cast<size_t>(p.i)] : nullptr;
         const bool primero = !junto(p.i, p.i - 1);
-        if (b == Boton::Izq && f && primero && !(f->cambia && !f->icono)) { p.enLado = true; con.sonido("navigation"); return; }
-        if (b == Boton::B && !p.atras) { p.enLado = true; con.sonido("hide_modal"); return; }
+        if (b == Boton::Izq && f && primero && !(f->cambia && !f->icono)) { alInicio(); p.enLado = true; con.sonido("navigation"); return; }
+        if (b == Boton::B && !p.atras) { alInicio(); p.enLado = true; con.sonido("hide_modal"); return; }
         if (b == Boton::Home) { cerrar(); return; }
     }
     if (n && b == Boton::Aba && &p == &m_panel && p.desp + 1 < p.tope) { // abajo de lo último que se elige aún hay texto: se recorre
@@ -834,10 +856,19 @@ void Ui::jugar(const Elem& e) {
     if (e.tipo == Tipo::Sistema) { con.sonido("activation"); con.lanzar(e); return; }
     if (con.abierto()) {
         Fila nada{.nombre = "Cancelar"}, si{.nombre = "Cerrar y abrir", .roja = true};
-        si.pulsa = [this, e] { con.cerrarJuego([this, e] { empezar(e, false); }); };
-        return preguntar("¿Cerrar " + con.nombreAbierto() + " para abrir " + e.nombre + "?", {si, nada});
+        si.pulsa = [this, e] { // primero quién juega: si se arrepiente, el otro sigue abierto
+            const auto va = [this, e] { con.cerrarJuego([this, e] { empezar(e, false); }); };
+            if (!con.quienJuega(e, va)) va();
+        };
+        std::vector<Fila> filas{si, nada};
+        if (e.tipo == Tipo::Homebrew) { // encima del juego, como desde el Álbum: así funcionan los de trucos (Breeze, EdiZon)
+            Fila sin{.nombre = "Abrir sin cerrarlo"};
+            sin.pulsa = [this, e] { con.sonido("activation"); con.abrirEncima(e); };
+            filas.insert(filas.begin() + 1, sin);
+        }
+        return preguntar("¿Cerrar " + con.nombreAbierto() + " para abrir " + e.nombre + "?", filas);
     }
-    empezar(e, false);
+    if (!con.quienJuega(e, [this, e] { empezar(e, false); })) empezar(e, false);
 }
 void Ui::pedirCierre() {
     if (!con.abierto()) return aviso("No hay ningún juego abierto");
@@ -860,18 +891,22 @@ const TextoTut& textoTut(int p) {
         {"Personaliza el botón −", "Es tu atajo: abre Homebrew, o el juego o la app que tú elijas. Cámbialo en Ajustes > Botones y accesos.", "", {"−"}},
         {"Abre el panel rápido", "Presiona R.", "Aquí están el brillo, el volumen, el Wi-Fi y tus accesos. Con L se abren los usuarios.", {"R"}},
         {"Mantén R para abrir Ajustes", "Deja presionado R hasta que se abra. También puedes tocar el engrane.", "Aquí cambias el tema, los sonidos, la pantalla de bloqueo y todo lo demás.", {"R"}},
+        {"Personaliza el bloqueo", "Elige hasta 4 widgets: calendario, música, tus juegos, batería y más. También puedes poner una frase tuya bajo el reloj.", "", {}},
+        {"Agrega la cápsula", "Muestra arriba hasta 4 datos: temperatura, espacio libre, RAM y más. También puede verse en la pantalla de bloqueo.", "", {}},
+        {"Ponle imágenes a tus juegos", "Escanea el código con tu teléfono, en la misma red Wi-Fi, para poner tu clave gratuita de SteamGridDB. Con ella se descargan los fondos y las carátulas.", "", {}},
         {"¡Listo, ya sabes usar nouaNX!", "Desde un juego, HOME te trae aquí sin cerrarlo. Con HOME otra vez regresas a él, y con X lo cierras.", "", {}},
     };
     return t[p];
 }
 } // namespace
-void Ui::tutorial() {
-    if (m_bloq || m_lanza > 0) return;
+void Ui::tutorial(bool fijo) {
+    if (m_bloq || m_lanza > 0 || (m_tut.abierto && m_tut.fijo)) return;
     suelta();
     cerrarTodo();
     if (m_todo) verTodo();
     if (!coleccion.empty()) con.abrirColeccion(nullptr);
     m_tut = {};
+    m_tut.fijo = fijo;
     m_tut.pag = -1;
     for (int p : m_pest) if (m_tut.pag < 0 && (p == kJuegos || p == kHomebrew) && !m_pag[p].empty()) m_tut.pag = p; // donde + tiene opciones
     const bool hay = m_tut.pag >= 0;
@@ -880,7 +915,7 @@ void Ui::tutorial() {
     if (m_pag[m_tut.pag].size() > 1) m_tut.pasos.push_back(kTMover);
     m_tut.pasos.push_back(kTPestanas);
     if (hay) { m_tut.pasos.push_back(kTTodo); m_tut.pasos.push_back(kTOpciones); }
-    for (int p : {kTMenos, kTRapido, kTAjustes, kTFin}) m_tut.pasos.push_back(p);
+    for (int p : {kTMenos, kTRapido, kTAjustes, kTBloqueo, kTCapsula, kTClave, kTFin}) m_tut.pasos.push_back(p);
     irA(m_tut.pag);
     m_tut.abierto = true;
     m_tut.e.t = 1;
@@ -888,6 +923,7 @@ void Ui::tutorial() {
     pasoTutorial(0);
     const R r = tarjetaTutorial();
     m_tut.x.fija(r.x); m_tut.y.fija(r.y); m_tut.w.fija(r.w); m_tut.h.fija(r.h);
+    m_tut.salto = false;
     con.sonido("show_modal");
 }
 void Ui::pasoTutorial(int i) {
@@ -896,6 +932,8 @@ void Ui::pasoTutorial(int i) {
     m_tut.t = 0;
     if (m_p != m_tut.pag) irA(m_tut.pag);
     m_tut.base = m_tut.paso == kTMover ? sel() : m_p;
+    const R r = tarjetaTutorial();
+    m_tut.salto = std::fabs(r.w - m_tut.w.v) > 1 || std::fabs(r.h - m_tut.h.v) > 1;
 }
 void Ui::recogeTutorial() {
     if (m_panel.abierto) { m_panel.abierto = m_panel.enLado = false; m_panel.e.t = 0; }
@@ -924,7 +962,7 @@ void Ui::cierraTutorial() {
 void Ui::botonTutorial(Boton b) { // solo pasa a la interfaz lo que se está enseñando
     if (b == Boton::A) return sigueTutorial();
     if (b == Boton::B) return sigueTutorial(-1);
-    if (b == Boton::Home) return cierraTutorial();
+    if (b == Boton::Home) { if (!m_tut.fijo) cierraTutorial(); return; }
     const int p = m_tut.paso;
     const bool flecha = b == Boton::Izq || b == Boton::Der, vert = b == Boton::Arr || b == Boton::Aba;
     if ((p == kTMover && flecha) || (p == kTPestanas && (b == Boton::ZL || b == Boton::ZR)) || (p == kTTodo && (b == Boton::Y || (m_todo && (flecha || vert))))
@@ -952,17 +990,32 @@ bool Ui::tutToca(float x, float y) const {
 R Ui::tarjetaTutorial() const { // donde no tape lo que se enseña
     constexpr float w = 800, h = 128;
     const int p = m_tut.paso;
+    if (p == kTClave) { const float al = con.claveQr().qr ? 344 : 264; return {(W - 860) / 2, 348 - al / 2, 860, al}; }
+    if (p == kTBloqueo || p == kTCapsula) return {(W - 860) / 2, 206, 860, 284};
     if (p == kTHola || p == kTFin) return {(W - 660) / 2, 238, 660, 236};
     if (p == kTRapido && m_tut.hecho) return {40, verticales ? 580.f : 500.f, w, h}; // el panel queda a la derecha
     if (verticales && !m_todo && !m_det && !m_panel.abierto) return {424, 478, w, h}; // junto a la tarjeta alta
     const bool abajo = p == kTMover || (m_tut.hecho && p != kTPestanas);
     return {(W - w) / 2, abajo ? 580.f : 498.f, w, h};
 }
+static void dibujaQr(Lienzo& l, const Qr& q, float x, float y, float k, float a) { // k: lo que mide cada cuadro
+    const float t = static_cast<float>(q.n + 8) * k;
+    l.caja({x, y, t, t}, {1, 1, 1, a}, 18);
+    for (int j = 0; j < q.n; ++j)
+        for (int i = 0; i < q.n; ++i) {
+            if (!q.en(i, j)) continue;
+            int fin = i;
+            while (fin < q.n && q.en(fin, j)) ++fin;
+            l.caja({x + (i + 4) * k, y + (j + 4) * k, (fin - i) * k, k}, {0, 0, 0, a}, 0);
+            i = fin;
+        }
+}
+static float iconoDato(Lienzo& l, Dato::Clase k, float x, float cy, C c, bool mide);
 void Ui::dibujaTutorial(Lienzo& l) {
     auto& q = m_tut;
     const float a = lim(q.e.v);
     if (a < .01f || m_bloqE.v > .05f) { m_copiaT = -1; return; }
-    const bool grande = q.paso == kTHola || q.paso == kTFin;
+    const bool grande = q.paso == kTHola || q.paso >= kTBloqueo;
     if (const float o = .5f * a * lim(q.luz.v); o > .004f) { // todo se oscurece menos lo señalado
         if (q.hueco.w > 1 && !grande) {
             const R r = q.hueco;
@@ -973,34 +1026,118 @@ void Ui::dibujaTutorial(Lienzo& l) {
             l.contorno({r.x - s, r.y - s, r.w + 2 * s, r.h + 2 * s}, {1, 1, 1, (1 - .45f * late) * a * lim(q.luz.v)}, rad + s, 3);
         } else l.caja({0, 0, W, H}, {0, 0, 0, o}, 0);
     }
-    const R r{q.x.v, q.y.v + (1 - a) * 24, q.w.v, q.h.v};
+    const R marco{q.x.v, q.y.v + (1 - a) * 24, q.w.v, q.h.v};
     l.capa(2);
     if (m_copiaT < 0 || !escenaQuieta() || !q.e.quieto(.004f) || !q.luz.quieto(.004f) || !q.barra.quieto(.004f) || !q.y.quieto() || panelVisible() || m_reloj - m_copiaT > .5f) { l.capturar(); m_copiaT = m_reloj; }
-    vidrio(l, r, 36, .62f, .02f, lim(a * 2));
+    vidrio(l, marco, 36, .62f, .02f, lim(a * 2));
     l.capa(0);
+    const R r = q.salto ? R{q.x.t, q.y.t + (1 - a) * 24, q.w.t, q.h.t} : marco;
     const TextoTut& t = textoTut(q.paso);
-    const float b = lim((a - .4f) / .6f) * suave(q.t / .3f), sube = (1 - suave(q.t / .3f)) * 8;
+    // al cambiar de tamaño, no sale hasta que la tarjeta casi llega: si no, el borde lo cortaba
+    const float lejos = std::max(std::fabs(q.y.v - q.y.t), std::fabs(q.y.v + q.h.v - q.y.t - q.h.t));
+    const float sale = q.salto ? suave(lim((q.t - .14f) / .24f)) * (1 - lim((lejos - 4) / 14)) : suave(q.t / .3f), b = lim((a - .4f) / .6f) * sale, sube = q.salto ? 0 : (1 - sale) * 8;
+    const float bb = q.salto ? b : lim((a - .4f) / .6f); // los botones y los puntos no se apagan si la tarjeta es la misma
     const C c = letra(b), c2 = letra(.82f * b);
     const std::string cuerpo = idioma::ver(q.hecho ? t.luego : t.antes); // se parte ya traducido
-    l.recorte(&r);
+    l.recorte(&marco);
     auto pista = [&](const char* k, const char* n, float der, float cy) { // devuelve dónde empieza
         const float w = 28 + 9 + l.ancho(n, F18), x = der - w;
-        teclaEn(l, k, x + 14, cy, 28, lim((a - .4f) / .6f), false);
-        l.texto(n, x + 37, cy, F18, letra(lim((a - .4f) / .6f)));
+        teclaEn(l, k, x + 14, cy, 28, bb, false);
+        l.texto(n, x + 37, cy, F18, letra(bb));
         const float alto = grande ? 52 : 35;
         (*k == 'A' ? q.bA : *k == 'H' ? q.bH : q.bB) = {x - 10, cy - alto / 2, w + 20, alto};
         return x;
     };
-    if (grande) {
+    if (q.paso == kTClave) { // el código a la izquierda; sin red, solo el texto
+        const Consola::ClaveQr k = con.claveQr();
+        float x = r.x + 44;
+        if (k.qr) {
+            const float p = std::floor(264.f / static_cast<float>(k.qr->n + 8)), lado = p * static_cast<float>(k.qr->n + 8), y = std::round(r.y + (r.h - lado) / 2), x0 = std::round(r.x + 36);
+            dibujaQr(l, *k.qr, x0, y, p, b);
+            x = x0 + lado + 34;
+        }
+        const float an = r.x + r.w - 40 - x;
+        l.texto(recorta(l, t.t, F30, an), x, r.y + 54 + sube, F30, c);
+        float y = r.y + 98 + sube;
+        for (const auto& s : renglones(l, k.qr ? cuerpo : idioma::ver(k.fallo), F18, an, 5)) { l.texto(s, x, y, F18, c2); y += 26; }
+        if (k.qr) l.texto(recorta(l, "O abre " + k.url + " en su navegador", F16, an), x, y + 6, F16, letra(.72f * b));
+        static const char* const como[] = {"", "Comprobando la clave…", "¡Listo! La clave ya está guardada", "Esa clave no sirve. Cópiala otra vez", "Clave guardada, sin comprobar"};
+        const bool ya = k.hay || k.estado == 2 || k.estado == 4;
+        if (k.estado > 0 && k.estado < 5) {
+            const std::string s = recorta(l, como[k.estado], F18, an - 40);
+            l.caja({x, r.y + r.h - 122, l.ancho(s, F18) + 40, 42}, realce(b), 21);
+            l.texto(s, x + 20, r.y + r.h - 101, F18, c);
+        } else l.texto(recorta(l, k.hay ? "Ya tienes una clave. Puedes cambiarla." : "También está en Ajustes > Pestañas y juegos > Carátulas.", F16, an), x, r.y + r.h - 101, F16, letra(.72f * b));
+        const char* na = ya ? "Continuar" : "Más tarde";
+        const float db = x + 37 + l.ancho("Anterior", F18);
+        q.bH = {};
+        pista("B", "Anterior", db, r.y + r.h - 44);
+        pista("A", na, db + 34 + 37 + l.ancho(na, F18), r.y + r.h - 44);
+    } else if (q.paso == kTBloqueo || q.paso == kTCapsula) { // a la izquierda, un ejemplo en chico
+        const R m{r.x + 32, r.y + 32 + sube, 372, r.h - 64};
+        l.caja(m, {1, 1, 1, .09f * b}, 26);
+        if (q.paso == kTCapsula) { // el inicio: la cápsula arriba y las tarjetas debajo
+            const Dato d[] = {{Dato::Temperatura, "42 °C"}, {Dato::MicroSD, "90.4 GB"}, {Dato::Ram, "2.1 GB"}};
+            constexpr float sep = 11;
+            float w = 36 + 2 * (2 * sep + 1);
+            for (const Dato& z : d) w += iconoDato(l, z.clase, 0, 0, {}, true) + l.ancho(z.texto, F16);
+            const float cy = m.y + 50;
+            float x = m.x + (m.w - w) / 2;
+            l.caja({x, cy - 23, w, 46}, {1, 1, 1, .16f * b}, 23);
+            l.contorno({x, cy - 23, w, 46}, {1, 1, 1, .4f * b}, 23, 1.5f);
+            x += 18;
+            for (int i = 0; i < 3; ++i) {
+                if (i) { l.caja({x + sep, cy - 9, 1, 18}, letra(.3f * b), 0); x += 2 * sep + 1; }
+                x += iconoDato(l, d[i].clase, x, cy, c, false);
+                l.texto(d[i].texto, x, cy, F16, c);
+                x += l.ancho(d[i].texto, F16);
+            }
+            for (int i = 0; i < 3; ++i) l.caja({m.x + 24 + (i ? 148.f + static_cast<float>(i - 1) * 94 : 0), m.y + 98 + (i ? 14.f : 0), i ? 82.f : 136.f, i ? 82.f : 98.f}, {1, 1, 1, (i ? .1f : .2f) * b}, i ? 18 : 22);
+        } else { // un bloqueo: el reloj, la frase y cuatro widgets
+        const std::string hora = con.estado().hora, num = hora.substr(0, hora.find(' ')), fr = recorta(l, "Tu frase aquí", F16, 158);
+        const float cx = m.x + 96, cy = m.y + m.h / 2;
+        l.texto(num, cx - l.ancho(num, F33) / 2, cy - 18, F33, c);
+        l.texto(fr, cx - l.ancho(fr, F16) / 2, cy + 20, F16, c2);
+        constexpr float d = 80, g = 12;
+        const float x0 = m.x + m.w - 20 - 2 * d - g, y0 = cy - d - g / 2;
+        for (int i = 0; i < 4; ++i) {
+            const float x = x0 + static_cast<float>(i % 2) * (d + g), y = y0 + static_cast<float>(i / 2) * (d + g), mx = x + d / 2, my = y + d / 2;
+            l.caja({x, y, d, d}, {1, 1, 1, .13f * b}, 20);
+            if (i == 0) { // calendario
+                for (int k = 0; k < 12; ++k) l.caja({x + 17 + static_cast<float>(k % 4) * 13, y + 23 + static_cast<float>(k / 4) * 13, 7, 7}, letra((k == 6 ? 1.f : .45f) * b), 3.5f);
+            } else if (i == 1) l.icono("musica", mx, my, 34, c);
+            else if (i == 2) { // batería
+                l.contorno({mx - 22, my - 12, 40, 24}, letra(.8f * b), 8, 2.5f);
+                l.caja({mx + 20, my - 4, 3, 8}, letra(.8f * b), 1.5f);
+                l.caja({mx - 17, my - 7, 22, 14}, c, 4);
+            } else // espacio libre
+                for (int k = 0; k < 2; ++k) {
+                    const float by = my - 11 + static_cast<float>(k) * 16;
+                    l.caja({x + 16, by, d - 32, 6}, letra(.3f * b), 3);
+                    l.caja({x + 16, by, (d - 32) * (k ? .4f : .7f), 6}, c, 3);
+                }
+        }
+        }
+        const float x = m.x + m.w + 32, an = r.x + r.w - 32 - x;
+        l.texto(recorta(l, t.t, F30, an), x, r.y + 56 + sube, F30, c);
+        float y = r.y + 98 + sube;
+        for (const auto& s : renglones(l, cuerpo, F18, an, 4)) { l.texto(s, x, y, F18, c2); y += 26; }
+        l.texto(recorta(l, q.paso == kTCapsula ? "Está en Ajustes > Apariencia." : "Está en Ajustes > Pantalla de bloqueo.", F16, an), x, y + 6, F16, letra(.72f * b));
+        q.bH = {};
+        const float db = x + 37 + l.ancho("Anterior", F18);
+        pista("B", "Anterior", db, r.y + r.h - 48);
+        pista("A", "Continuar", db + 34 + 37 + l.ancho("Continuar", F18), r.y + r.h - 48);
+    } else if (grande) {
         l.texto(t.t, r.x + (r.w - l.ancho(t.t, F30)) / 2, r.y + 52 + sube, F30, c);
         float y = r.y + 98 + sube;
         for (const auto& s : renglones(l, cuerpo, F20m, r.w - 96, 3)) { l.texto(s, r.x + (r.w - l.ancho(s, F20m)) / 2, y, F20m, c2); y += 28; }
         const bool fin = q.paso == kTFin;
         const char *na = fin ? "Terminar" : "Empezar", *nb = fin ? "Anterior" : "Omitir", *kb = fin ? "B" : "HOME";
-        const float wa = 37 + l.ancho(na, F18), wb = 37 + l.ancho(nb, F18);
+        const bool solo = q.fijo && !fin; // sin Omitir
+        const float wa = 37 + l.ancho(na, F18), wb = solo ? -34 : 37 + l.ancho(nb, F18);
         const float der = r.x + (r.w + wa + wb + 34) / 2, x = pista("A", na, der, r.y + r.h - 40);
         q.bB = q.bH = {};
-        pista(kb, nb, x - 34, r.y + r.h - 40);
+        if (!solo) pista(kb, nb, x - 34, r.y + r.h - 40);
     } else {
         const float cy = r.y + r.h / 2;
         float x = r.x + 32;
@@ -1019,9 +1156,10 @@ void Ui::dibujaTutorial(Lienzo& l) {
             x += 8;
         }
         const float izq = r.x + r.w - 32 - 37 - std::max({l.ancho("Continuar", F18), l.ancho("Anterior", F18), l.ancho("Salir", F18)}), ancho = izq - 28 - x;
-        pista("A", "Continuar", izq + 37 + l.ancho("Continuar", F18), cy - 35);
-        pista("B", "Anterior", izq + 37 + l.ancho("Anterior", F18), cy);
-        pista("HOME", "Salir", izq + 37 + l.ancho("Salir", F18), cy + 35);
+        pista("A", "Continuar", izq + 37 + l.ancho("Continuar", F18), cy - (q.fijo ? 18 : 35));
+        pista("B", "Anterior", izq + 37 + l.ancho("Anterior", F18), cy + (q.fijo ? 18 : 0));
+        q.bH = {};
+        if (!q.fijo) pista("HOME", "Salir", izq + 37 + l.ancho("Salir", F18), cy + 35);
         const auto v = renglones(l, cuerpo, F18, ancho, 2);
         float y = cy - (30 + 25 * v.size()) / 2.f + 12;
         l.texto(recorta(l, t.t, F24, ancho), x, y + sube, F24, c);
@@ -1029,11 +1167,11 @@ void Ui::dibujaTutorial(Lienzo& l) {
         for (const auto& s : v) { l.texto(s, x, y + sube, F18, c2); y += 25; }
     }
     // por cuál va
-    const int n = static_cast<int>(q.pasos.size()) - 2, va = static_cast<int>(std::find(q.pasos.begin(), q.pasos.end(), q.paso) - q.pasos.begin()) - 1;
-    if (!grande)
+    const int n = static_cast<int>(q.pasos.size()) - 3, va = static_cast<int>(std::find(q.pasos.begin(), q.pasos.end(), q.paso) - q.pasos.begin()) - 1;
+    if (!grande || q.paso == kTBloqueo || q.paso == kTCapsula)
         for (int i = 0; i < n; ++i) {
             const float w = i == va ? 16 : 5;
-            l.caja({r.x + r.w / 2 + (i - (n - 1) / 2.f) * 14 + (i > va ? 5.5f : i < va ? -5.5f : 0) - w / 2, r.y + r.h - 12, w, 5}, letra((i <= va ? .9f : .35f) * lim((a - .4f) / .6f)), 2.5f);
+            l.caja({r.x + r.w / 2 + (i - (n - 1) / 2.f) * 14 + (i > va ? 5.5f : i < va ? -5.5f : 0) - w / 2, r.y + r.h - 12, w, 5}, letra((i <= va ? .9f : .35f) * bb), 2.5f);
         }
     l.recorte(nullptr);
 }
@@ -1048,6 +1186,7 @@ void Ui::botonLibre(Boton b) {
     m_ult = b;
     if (m_bloq) { if (b == Boton::A) desbloquear(); return; } // solo con A
     if (m_tec.abierto) return tecladoBoton(b);
+    if (m_rec.abierto) return botonRecorte(b);
     if (m_menu.abierto) return panelBoton(m_menu, b);
     if (m_panel.abierto) return panelBoton(m_panel, b);
     if (b == Boton::Rr) { con.refrescaRapido(); con.rapidoAbierto(); return abrirPanel("Panel rápido", con.panelRapido(), false); }
@@ -1125,6 +1264,17 @@ void Ui::botonGaleria(Boton b) {
         }
         case Boton::Arr: case Boton::Aba: m_galF = (m_galF + (b == Boton::Aba ? 1 : 2)) % 3; m_galLibre[m_galF] = false; con.sonido("navigation"); break;
         case Boton::A: con.sonido("confirm"); con.elegirImagen(*e, static_cast<Arte>(m_galF), c); break;
+        case Boton::Y:
+            if (!con.abrirRecorte(*e, static_cast<Arte>(m_galF), c)) break;
+            { const float v = m_rec.e.v; m_rec = {}; m_rec.e.v = v; }
+            m_rec.abierto = true;
+            m_rec.q = static_cast<Arte>(m_galF);
+            m_rec.e.t = 1;
+            m_rec.x.fija(.5f); m_rec.y.fija(.5f); m_rec.z.fija(1);
+            if (quietud) m_rec.e.fija(1);
+            con.sonido("show_modal");
+            break;
+        case Boton::X: con.sonido("activation"); con.desdeTelefono(); break;
         case Boton::B: m_gal = false; con.sonido("hide_modal"); break;
         case Boton::Mas: case Boton::Home: m_det = false; con.sonido("hide_modal"); con.finOpciones(*e); break;
         default: break;
@@ -1134,6 +1284,104 @@ void Ui::botonGaleria(Boton b) {
 std::vector<Ui::Op> Ui::ops(const Elem& e) {
     if (e.tipo == Tipo::Homebrew) return {Jugar, Imagenes, Nombre, Fijar, EnJuegos, EnHomebrew, EnColecciones, Restablecer, Borrar};
     return {Jugar, Imagenes, Nombre, Fijar, Visible, EnColecciones, Restablecer, Borrar};
+}
+// ---------------------------------------------------------------- recortar
+
+R Ui::marcoRecorte() const {
+    constexpr float alto = 416;
+    const float w = m_rec.q == Arte::Miniatura ? alto : m_rec.q == Arte::Caratula ? alto * 2 / 3 : alto * 16 / 9;
+    return {std::round(640 - w / 2), 138, std::round(w), alto};
+}
+void Ui::acotaRecorte() { // el marco nunca se sale de la imagen
+    const auto& im = m_rec.im;
+    if (!im.t) return;
+    m_rec.z.t = std::clamp(m_rec.z.t, 1.f, 6.f);
+    const R m = marcoRecorte();
+    const float s = std::max(m.w / im.w, m.h / im.h) * m_rec.z.t, a = m.w / (2 * im.w * s), b = m.h / (2 * im.h * s);
+    m_rec.x.t = std::clamp(m_rec.x.t, std::min(.5f, a), std::max(.5f, 1 - a));
+    m_rec.y.t = std::clamp(m_rec.y.t, std::min(.5f, b), std::max(.5f, 1 - b));
+}
+void Ui::mueveRecorte(float dx, float dy, bool dedo) {
+    const auto& im = m_rec.im;
+    if (!im.t) return;
+    const R m = marcoRecorte();
+    const float s = std::max(m.w / im.w, m.h / im.h) * m_rec.z.t;
+    m_rec.x.t -= dx / (im.w * s);
+    m_rec.y.t -= dy / (im.h * s);
+    acotaRecorte();
+    if (dedo) { m_rec.x.fija(m_rec.x.t); m_rec.y.fija(m_rec.y.t); }
+}
+void Ui::cierraRecorte() {
+    m_rec.abierto = false;
+    m_rec.e.t = 0;
+    con.cerrarRecorte(); // (la textura sigue viva mientras se va la tarjeta)
+}
+void Ui::botonRecorte(Boton b) {
+    constexpr float paso = 14;
+    switch (b) {
+        case Boton::Izq: mueveRecorte(-paso, 0, false); break;
+        case Boton::Der: mueveRecorte(paso, 0, false); break;
+        case Boton::Arr: mueveRecorte(0, -paso, false); break;
+        case Boton::Aba: mueveRecorte(0, paso, false); break;
+        case Boton::L: case Boton::ZL: m_rec.z.t /= 1.08f; acotaRecorte(); break;
+        case Boton::Rr: case Boton::ZR: m_rec.z.t *= 1.08f; acotaRecorte(); break;
+        case Boton::Y: m_rec.x.t = m_rec.y.t = .5f; m_rec.z.t = 1; con.sonido("navigation"); break;
+        case Boton::A: {
+            const auto im = m_rec.im;
+            if (!im.t) break; // todavía se está abriendo
+            const R m = marcoRecorte();
+            const float s = std::max(m.w / im.w, m.h / im.h) * m_rec.z.t, w = m.w / (im.w * s), h = m.h / (im.h * s);
+            con.sonido("confirm");
+            con.guardarRecorte({m_rec.x.t - w / 2, m_rec.y.t - h / 2, w, h});
+            cierraRecorte();
+            break;
+        }
+        case Boton::B: case Boton::Mas: case Boton::Home: cierraRecorte(); con.sonido("hide_modal"); break;
+        default: break;
+    }
+    colocar();
+}
+void Ui::dibujaRecorte(Lienzo& l) {
+    const float e = lim(m_rec.e.v);
+    if (e < .005f) return;
+    const float by = (1 - e) * 40;
+    l.caja({0, 0, W, H}, {0, 0, 0, .3f * e}, 0);
+    l.capturar();
+    m_ca = nullptr;
+    if (m_rec.abierto) zona({0, 0, W, H}, nullptr);
+    vidrio(l, {70, 34 + by, 1140, 642}, 40, .5f, .02f, e);
+    const float en = suave((e - .8f) / .19f);
+    if (en < .01f) return;
+    const C c = letra(en);
+    l.texto(m_rec.q == Arte::Miniatura ? "Recortar miniatura" : m_rec.q == Arte::Caratula ? "Recortar carátula" : "Recortar fondo", 106, 72 + by, F24, c);
+    l.texto("Mueve la imagen con la palanca o con el dedo", 106, 101 + by, F16, alfa(c, .88f));
+    const auto& im = m_rec.im;
+    const R m0 = marcoRecorte(), m{m0.x, m0.y + by, m0.w, m0.h}, v{94, 122 + by, 1092, 448};
+    if (im.t) {
+        const float s = std::max(m.w / im.w, m.h / im.h) * m_rec.z.v, w = im.w * s, h = im.h * s;
+        const R t{m.x + m.w / 2 - m_rec.x.v * w, m.y + m.h / 2 - m_rec.y.v * h, w, h};
+        l.recorte(&v);
+        l.imagen(im.t, t, 0, .3f * en); // lo que se queda fuera, tenue
+        l.recorte(nullptr);
+        l.recorte(&m);
+        l.imagen(im.t, t, 0, en);
+        l.recorte(nullptr);
+    } else l.texto("Abriendo la imagen…", 640 - l.ancho("Abriendo la imagen…", F20) / 2, m.y + m.h / 2, F20, c);
+    l.contorno({m.x - 3, m.y - 3, m.w + 6, m.h + 6}, {1, 1, 1, en}, 5, 3);
+    struct P { const char *k, *t; Boton b; };
+    static constexpr P ps[] = {{"L", "Alejar", Boton::L}, {"R", "Acercar", Boton::Rr}, {"Y", "Centrar", Boton::Y}, {"B", "Cancelar", Boton::B}, {"A", "Guardar", Boton::A}};
+    float ancho = 26 * 4;
+    for (const P& p : ps) ancho += 37 + l.ancho(p.t, F18);
+    float x = 640 - ancho / 2;
+    const float y = 624 + by;
+    const C dentro_ = c.r > .5f ? alfa(kTinta, en) : alfa(kBlanco, en);
+    for (const P& p : ps) {
+        const float w = 37 + l.ancho(p.t, F18);
+        tecla(l, p.k, x + 14, y, 28, c, dentro_);
+        l.texto(p.t, x + 37, y, F18, c);
+        if (m_rec.abierto) zona({x - 12, y - 28, w + 24, 56}, [this, b = p.b] { boton(b); });
+        x += w + 26;
+    }
 }
 void Ui::pulsaOpcion() {
     const Elem* p = actual();
@@ -1223,6 +1471,11 @@ void Ui::moverCursor(int d) { // una letra, que puede ocupar varios bytes
 }
 void Ui::tecladoBoton(Boton b) {
     auto& t = m_tec;
+    if (t.dedo && b <= Boton::A) { // no se veía dónde estaba: primero se muestra
+        t.dedo = false;
+        con.sonido("navigation");
+        return;
+    }
     auto cerrar = [&] { t.abierto = false; t.e.t = 0; };
     auto listo = [&] { const auto f = t.listo; const std::string s = t.texto; cerrar(); con.sonido("confirm"); if (f) f(s); };
     auto baja = [](int c) { const float x = c * kTecP + kTecP / 2; int k = 0; for (int i = 0; i < 5; ++i) if (x >= kBajas[i].x) k = i; return k; };
@@ -1277,12 +1530,21 @@ void Ui::dibujaTeclado(Lienzo& l) {
     while (!sig.empty() && cx + l.ancho(sig, F24) > 896) { do sig.pop_back(); while (!sig.empty() && (static_cast<unsigned char>(sig.back()) & 0xC0) == 0x80); if (!sig.empty() && static_cast<unsigned char>(sig.back()) >= 0xC0) sig.pop_back(); }
     if (!sig.empty()) l.texto(sig, campo.x + 28 + cx, campo.y + 31, F24, c);
     l.texto(v, campo.x + 22, campo.y + 31, F24, c);
-    if (std::fmod(m_reloj, 1.f) < .55f) l.caja({campo.x + 24 + cx, campo.y + 16, 2.5f, 30}, c, 1);
+    const float late = std::fmod(m_reloj, 1.f);
+    pronto((late < .55f ? .55f : 1.f) - late); // el cursor: un cuadro cada vez que aparece o se va
+    if (late < .55f) l.caja({campo.x + 24 + cx, campo.y + 16, 2.5f, 30}, c, 1);
     auto una = [&](const std::string& s, R r, bool foco, bool puesta, int f, int k, Fuente fu) {
+        if (t.dedo) foco = (foco && t.brilla > 0) || (m_g == Gesto::Toque && dentro(r, m_g0x, m_g0y));
         const C nl = c.r > .5f ? alfa(kTinta, en) : alfa(kBlanco, en);
         l.caja(r, foco ? alfa(c, .96f) : puesta ? alfa(c, .4f) : realce(en), 18);
         l.texto(s, r.x + (r.w - l.ancho(s, fu)) / 2, r.y + r.h / 2, fu, foco ? nl : c);
-        if (t.abierto) zona(r, [this, f, k] { m_tec.f = f; m_tec.c = k; tecladoBoton(Boton::A); });
+        if (t.abierto) zona(r, [this, f, k] {
+            m_tec.f = f; m_tec.c = k;
+            m_tec.dedo = false;
+            tecladoBoton(Boton::A);
+            m_tec.dedo = true;
+            m_tec.brilla = .1f; // un toque muy corto también se alcanza a ver
+        });
     };
     const auto& m = t.simbolos ? kSimbolos : t.mayus ? kMayus : kLetras;
     for (int f = 0; f < 4; ++f)
@@ -1299,9 +1561,11 @@ void Ui::bloquear(bool suave) { // suave: con la pantalla encendida, la barra de
     suelta();
     suave = suave && !quietud;
     m_bloq = true;
+    m_proximo = 0;
     m_bloqE.t = 1;
     if (!suave) m_bloqE.fija(1);
     m_crece = suave;
+    if (m_rec.abierto) { cierraRecorte(); m_rec.e.fija(0); }
     m_panel.abierto = m_menu.abierto = m_tec.abierto = false;
     for (Muelle* q : {&m_panel.e, &m_menu.e, &m_tec.e}) suave ? void(q->t = 0) : q->fija(0);
     m_lanza = m_vuelve = 0;
@@ -1310,6 +1574,7 @@ void Ui::bloquear(bool suave) { // suave: con la pantalla encendida, la barra de
 void Ui::desbloquear() {
     if (!m_bloq) return;
     m_bloq = m_crece = false;
+    m_proximo = 0;
     m_bloqE.t = 0;
     if (quietud) m_bloqE.fija(0);
     con.sonido("confirm");
@@ -1318,11 +1583,18 @@ void Ui::desbloquear() {
 const Elem* Ui::delBloqueo() const { const Elem* a = elemAbierto(); return a ? a : actual(); }
 float Ui::controles() const { return curva(1 - m_bloqE.v, .35f, .95f); }
 void Ui::dibujaBloqueo(Lienzo& l) {
-    if (m_bloqE.v < .005f) return;
+    if (m_bloqE.v < .005f) { m_copiaB = -1; return; }
     const float t = lim(1 - m_bloqE.v), e = 1 - curva(t, 0, 1);
     const Estado s = con.estado();
     if (m_bloq) zona({0, 0, W, H}, nullptr); // la pantalla táctil no desbloquea
     const Elem* j = vista == Bloqueo::Juego ? delBloqueo() : nullptr;
+    // Quieta, lo de atrás se copia una vez y se reutiliza (en las capas del panel y de las preguntas, que entonces no se ven).
+    const bool fija = m_bloq && m_bloqE.v > .998f && m_bloqE.quieto(.004f) && escenaQuieta() && !panelVisible() && m_menu.e.v < .004f && m_menu.b.v < .004f && m_tec.e.v < .005f && m_rec.e.v < .005f;
+    const bool libre = !panelVisible() && m_menu.e.v < .004f && m_menu.b.v < .004f && m_tec.e.v < .005f && m_rec.e.v < .005f; // esas capas no se usan: la del fondo se conserva
+    const bool copia = !fija || m_copiaB < 0 || m_fbB != m_fb || m_reloj - m_copiaB > 5;
+    if (!fija) m_copiaB = -1;
+    else if (copia) { m_copiaB = m_reloj; m_fbB = m_fb; }
+    if (libre) m_copiaP = m_copiaM = -1;
     const bool mia = vista != Bloqueo::Color && vista != Bloqueo::Luces && m_fb && (vista == Bloqueo::Foto ? con.foto() != nullptr : fotoInicio && m_fb == con.foto());
     const bool imagen = j && con.paisaje(*j) && m_fb == con.paisaje(*j);
     if (vista == Bloqueo::Luces) { // las luces, limpias, y abajo el logo
@@ -1331,36 +1603,66 @@ void Ui::dibujaBloqueo(Lienzo& l) {
     } else if (vista == Bloqueo::Foto && mia) // la foto, borrosa tras el cristal
         l.cristal({-80, -80, W + 160, H + 160}, 1, .5f, 0, e, 0, 0, alfa(m_tono, m_tono.a * .5f), m_tono2, 0);
     else if (vista == Bloqueo::Inicio) { // todo el inicio, tras el cristal
-        l.capturar();
+        if (libre) l.capa(2);
+        if (copia) l.capturar();
         l.cristal({-80, -80, W + 160, H + 160}, 1, .58f, 0, e, 0, 0, alfa(m_tono, m_tono.a * .5f), m_tono2, 0);
     } else if (imagen || mia) l.cristal({-80, -80, W + 160, H + 160}, 1, .3f, 0, e, 0, .55f, alfa(m_tono, m_tono.a * .5f), m_tono2, 0);
     else l.cristal({-80, -80, W + 160, H + 160}, 1, 0, 0, e, 0, 0, m_tono, m_tono2, 1);
     mideDock(l);
-    l.capturar(); // las cápsulas van sobre esto
-    m_ca = nullptr;
+    if (libre) l.capa(1);
+    const R tj = tarjetaBloqueo();
+    const R zc{0, std::min(20.f, tj.y - 40), W, std::max(96.f, tj.y + tj.h + 40) - std::min(20.f, tj.y - 40)}; // las cápsulas y la tarjeta: al encogerse, casi nada
+    if (copia) l.capturar(&zc); // van sobre esto
+    if (!libre) m_ca = nullptr;
     // Son las cápsulas del inicio: aquí no llevan su botón y al desbloquear se estiran para hacerle lugar
     if (!panelVisible() || !m_panel.izq) capsulaUsuario(l, 1, 0, m_cap.v);
     if (!panelVisible() || m_panel.izq) capsulaEstado(l, 1, 0, m_cap.v);
+    if (datosArriba && datosBloqueo) capsulaDatos(l, mez(1 - lim(std::max(m_nombre.v, m_col.v) * 1.6f), 1, lim(m_bloqE.v * 2 - 1))); // al desbloquear se queda, salvo que ahí vaya un nombre
     // La hora, la fecha y el botón van en una tarjeta que al desbloquear se vuelve la burbuja de Ajustes
     const float k = m_tar.v;
     const R g = tarjetaBloqueo();
     burbuja(l, g, lim(k), 1);
+    if (libre) l.capa(0);
     const float q = 1 - curva(k, 0, .13f); // la hora espera a la tarjeta, y al desbloquear se va primero
     if (q < .01f) return;
     const C c = letra(q);
     const std::string n = con.abierto() ? con.nombreAbierto() : "";
-    const float cx = g.x + g.w / 2, alza = n.empty() ? 0 : 38, en = g.h / 524, cy = g.y + g.h / 2; // al encogerse, todo se junta
+    const std::vector<Widget> wi = con.widgets(); // a la derecha; el reloj les hace lugar
+    const bool con_ = !wi.empty();
+    if (con_) {
+        const float an = 516, al = 226, x = g.x + g.w / 2 + 40, y = g.y + g.h / 2, m = (an - 16) / 2;
+        const size_t n = std::min<size_t>(wi.size(), 4);
+        l.recorte(&g);
+        for (size_t i = 0; i < n; ++i) { // uno o dos: anchos; tres: uno ancho y dos abajo; cuatro: de dos en dos
+            const bool ancho = n < 3 || (n == 3 && i == 0);
+            const size_t fila = n < 3 ? i : n == 3 ? (i + 1) / 2 : i / 2, col = ancho ? 0 : n == 3 ? i - 1 : i % 2;
+            dibujaWidget(l, wi[i], {x + static_cast<float>(col) * (m + 16), n == 1 ? y - al / 2 : y - al - 8 + static_cast<float>(fila) * (al + 16), ancho ? an : m, al}, q);
+        }
+        l.recorte(nullptr);
+    }
+    const float cx = g.x + g.w / 2 - (con_ ? 272 : 0), en = g.h / 524, cy = g.y + g.h / 2; // al encogerse, todo se junta
     const size_t esp = s.hora.find(' '); // "1:05 p. m.": los números, grandes; lo demás, chico y sobre la misma línea
     const std::string num = s.hora.substr(0, esp), mm = esp == std::string::npos || !ampm ? "" : s.hora.substr(esp + 1);
-    const float an = l.ancho(num, F192), am = mm.empty() ? 0 : l.ancho(mm, F30) + 14, xh = cx - (an + am) / 2;
-    l.texto(num, xh, cy - (84 + alza) * en, F192, c);
-    if (am > 0) l.texto(mm, xh + an + 14, cy - (84 + alza) * en + 59, F30, c);
-    l.texto(s.fecha, cx - l.ancho(s.fecha, F30) / 2, cy + (56 - alza) * en, F30, c);
+    const float an = l.ancho(num, F192), am = mm.empty() || con_ ? 0 : l.ancho(mm, F30) + 14, xh = cx - (an + am) / 2;
+    // Sin fecha, el reloj baja a su lugar. Con widgets, a.m. o p.m. va en ese renglón: junto a la hora no cabe.
+    std::string fe = fechaBloqueo ? idioma::ver(s.fecha) : "";
+    if (con_ && !mm.empty()) fe = fe.empty() ? mm : mm + "  ·  " + fe;
+    // La frase toma el lugar de la fecha; si las dos se ven, va debajo y más chica, y el reloj sube para hacerles lugar.
+    const float af = con_ ? 490 : 900;
+    const Fuente ff = fe.empty() && l.ancho(frase, F30) <= af ? F30 : F24; // siempre en un renglón
+    const std::string fr = frase.empty() ? "" : recorta(l, frase, ff, af);
+    const bool dos = !fe.empty() && !fr.empty();
+    const float alza = (n.empty() ? 0.f : 38.f) + (dos ? 38.f : 0.f);
+    const float baja = fe.empty() && fr.empty() ? (n.empty() ? 28.f : 38.f) : 0;
+    l.texto(num, xh, cy - (84 + alza - baja) * en, F192, c);
+    if (am > 0) l.texto(mm, xh + an + 14, cy - (84 + alza - baja) * en + 59, F30, c);
+    if (!fe.empty()) l.texto(fe, cx - l.ancho(fe, F30) / 2, cy + (56 - alza) * en, F30, c);
+    if (!fr.empty()) l.texto(fr, cx - l.ancho(fr, ff) / 2, cy + ((dos ? 100 : 56) - alza) * en, ff, c);
     if (!n.empty()) {
-        const std::string p = recorta(l, "En pausa: " + n, F20m, 620);
-        const float w = l.ancho(p, F20m) + 52;
-        l.caja({cx - w / 2, cy + 86 * en - 25, w, 50}, realce(q), 25);
-        l.texto(p, cx - w / 2 + 26, cy + 86 * en, F20m, c);
+        const std::string p = recorta(l, "En pausa: " + n, F20m, con_ ? 460 : 620);
+        const float w = l.ancho(p, F20m) + 52, yp = 86 - baja * .5f;
+        l.caja({cx - w / 2, cy + yp * en - 25, w, 50}, realce(q), 25);
+        l.texto(p, cx - w / 2 + 26, cy + yp * en, F20m, c);
     }
     const bool tinta = c.r < .5f; // como el de jugar
     const char* bt = "Desbloquear";
@@ -1369,6 +1671,122 @@ void Ui::dibujaBloqueo(Lienzo& l) {
     l.caja({bx, by, bw, 54}, fondo, 27);
     tecla(l, "A", bx + 27, by + 27, 32, let, fondo);
     l.texto(bt, bx + 55, by + 27, F20, let);
+}
+void Ui::dibujaWidget(Lienzo& l, const Widget& w, R r, float a) {
+    const bool ancho = r.w > 400;
+    const C c = letra(a), tenue = alfa(c, .74f);
+    const C inv = c.r > .5f ? alfa(kTinta, a) : alfa(kBlanco, a); // sobre algo lleno del color de la letra
+    l.caja(r, {1, 1, 1, .11f * a}, 28);
+    const float x = r.x + 20, d = r.x + r.w - 20, an = d - x;
+    auto texto = [&](const std::string& s, float tx, float ty, Fuente f, float max, C col) { l.texto(recorta(l, s, f, max), tx, ty, f, col); };
+    auto derecha = [&](const std::string& s, float ty, Fuente f, C col) { const float q = l.ancho(s, f); l.texto(s, d - q, ty, f, col); return q; };
+    auto barra = [&](float bx, float by, float bw, float v, float alto) {
+        l.caja({bx, by, bw, alto}, alfa(c, .22f), alto / 2);
+        if (v > 0) l.caja({bx, by, std::max(alto, bw * lim(v)), alto}, c, alto / 2);
+    };
+    switch (w.clase) {
+        case Widget::Calendario: {
+            const float gx = ancho ? r.x + r.w - 238 : r.x + 16, col = 31;
+            if (ancho) { // el día, grande, y el mes al lado
+                const std::string n = std::to_string(w.dia);
+                const float mitad = r.x + (r.w - 238) / 2;
+                l.texto(w.sub, mitad - l.ancho(w.sub, F20) / 2, r.y + 32, F20, tenue);
+                l.texto(n, mitad - l.ancho(n, F192) / 2, r.y + 134, F192, c);
+            }
+            texto(w.titulo, gx + 7, r.y + 28, F18, 210, c);
+            const std::string dias = idioma::ver("D L M M J V S");
+            for (size_t i = 0; i < 7 && i * 2 < dias.size(); ++i) {
+                const std::string s = dias.substr(i * 2, 1);
+                l.texto(s, gx + col * (static_cast<float>(i) + .5f) - l.ancho(s, F14) / 2, r.y + 56, F14, tenue);
+            }
+            for (int n = 1; n <= w.dias; ++n) {
+                const int k = w.primero + n - 1;
+                const float px = gx + col * (static_cast<float>(k % 7) + .5f), py = r.y + 80 + 25 * static_cast<float>(k / 7);
+                if (n == w.dia) l.caja({px - 13, py - 13, 26, 26}, c, 13);
+                const std::string s = std::to_string(n);
+                l.texto(s, px - l.ancho(s, F14) / 2, py, F14, n == w.dia ? inv : c);
+            }
+            break;
+        }
+        case Widget::Seguir: {
+            const float lado = ancho ? r.h - 40 : 112;
+            if (w.foto) l.imagen(w.foto, {x, r.y + 20, lado, lado}, 20, a);
+            else l.caja({x, r.y + 20, lado, lado}, alfa(c, .14f), 20);
+            const float tx = ancho ? x + lado + 20 : x;
+            if (ancho) {
+                texto("Seguir jugando", tx, r.y + 44, F16, d - tx, tenue);
+                float y = r.y + 84;
+                for (const auto& t : renglones(l, idioma::ver(w.titulo), F24, d - tx, 3)) { l.texto(t, tx, y, F24, c); y += 31; }
+                texto(w.sub, tx, y + 6, F18, d - tx, tenue);
+            } else {
+                texto(w.titulo, tx, r.y + 160, F20, an, c);
+                texto(w.sub, tx, r.y + 188, F16, an, tenue);
+            }
+            break;
+        }
+        case Widget::Musica: {
+            l.caja({x, r.y + 20, 56, 56}, alfa(c, .16f), 18);
+            l.icono(w.activo ? "musica" : "pausa", x + 28, r.y + 48, 30, c);
+            texto(w.activo ? "Música" : "En pausa", x + 70, r.y + 48, F16, an - 70, tenue);
+            float y = ancho ? r.y + 116 : r.y + 104;
+            for (const auto& t : renglones(l, idioma::ver(w.titulo), ancho ? F24 : F20, an, ancho ? 1 : 2)) { l.texto(t, x, y, ancho ? F24 : F20, c); y += 27; }
+            if (w.barra >= 0) barra(x, r.y + r.h - 58, an, w.barra, 6);
+            texto(w.sub, x, r.y + r.h - 30, F16, an, tenue);
+            break;
+        }
+        case Widget::MasJugados: {
+            texto("Más jugados", x, r.y + 28, F16, an, tenue);
+            float y = r.y + 72;
+            if (w.r.empty()) for (const auto& t : renglones(l, idioma::ver("Todavía no hay horas jugadas"), F20, an, 3)) { l.texto(t, x, y, F20, c); y += 27; }
+            for (size_t i = 0; i < w.r.size() && i < 3; ++i, y += 54) {
+                const auto& f = w.r[i];
+                if (f.foto) l.imagen(f.foto, {x, y - 22, 44, 44}, 12, a);
+                else l.caja({x, y - 22, 44, 44}, alfa(c, .14f), 12);
+                if (ancho) { const float q = derecha(f.dato, y, F16, tenue); texto(f.nombre, x + 58, y, F20, an - 58 - q - 14, c); }
+                else { texto(f.nombre, x + 56, y - 10, F16, an - 56, c); texto(f.dato, x + 56, y + 11, F14, an - 56, tenue); }
+            }
+            break;
+        }
+        case Widget::Bateria: {
+            texto("Batería", x, r.y + 28, F16, an, tenue);
+            const float pw = ancho ? an - 14 : 150, ph = ancho ? 62 : 70, py = r.y + 54; // la pila
+            l.contorno({x, py, pw, ph}, alfa(c, .8f), 20, 3);
+            l.caja({x + pw + 4, py + ph / 2 - 11, 6, 22}, alfa(c, .8f), 3);
+            const float lleno = std::max(28.f, (pw - 14) * lim(w.barra));
+            l.caja({x + 7, py + 7, lleno, ph - 14}, w.barra <= .2f && !w.activo ? C{1, .32f, .32f, a} : w.activo ? C{.24f, .80f, .42f, a} : c, 14);
+            l.texto(w.titulo, x, r.y + 160, F33, c);
+            texto(w.sub, x, r.y + 194, F16, an, tenue);
+            break;
+        }
+        case Widget::Espacio: {
+            texto("Espacio libre", x, r.y + 28, F16, an, tenue);
+            float y = r.y + 72;
+            for (size_t i = 0; i < w.r.size() && i < 2; ++i, y += 76) {
+                const auto& f = w.r[i];
+                const float q = derecha(f.dato, y, ancho ? F20 : F16, c);
+                texto(f.nombre, x, y, ancho ? F20 : F16, an - q - 10, c);
+                if (f.barra >= 0) barra(x, y + 22, an, f.barra, 8);
+            }
+            break;
+        }
+        case Widget::Rendimiento: {
+            texto("Sistema", x, r.y + 28, F16, an, tenue);
+            const float rx = ancho ? x + 184 : x;
+            if (ancho) { // los grados a la izquierda, la memoria a la derecha
+                texto(w.titulo, x + iconoDato(l, Dato::Temperatura, x, r.y + 104, c, false), r.y + 104, F33, 140, c);
+                texto("Temperatura", x, r.y + 136, F16, 160, tenue);
+            } else texto(w.titulo, x + iconoDato(l, Dato::Temperatura, x, r.y + 68, c, false), r.y + 68, F24, an - 22, c);
+            float y = ancho ? r.y + 78 : r.y + 114;
+            for (size_t i = 0; i < w.r.size() && i < 2; ++i, y += ancho ? 78 : 52) {
+                const auto& f = w.r[i];
+                const float q = derecha(f.dato, y, ancho ? F20 : F16, c);
+                texto(f.nombre, rx, y, ancho ? F20 : F16, d - rx - q - 10, c);
+                if (f.barra >= 0) barra(rx, y + (ancho ? 22 : 17), d - rx, f.barra, 8);
+            }
+            break;
+        }
+        case Widget::kClases: break;
+    }
 }
 R Ui::tarjetaBloqueo() const { // de la tarjeta (0) a la burbuja de Ajustes (1)
     const R fin = m_rG;
@@ -1395,7 +1813,7 @@ void Ui::tocar(float x, float y) {
         if (!tutToca(x, y)) return;
     }
     if (const ZonaBarra* b = barraEn(x, y)) { const ZonaBarra z = *b; ponBarra(z, x); con.sonido("navigation"); return; }
-    if (m_det && !m_panel.abierto && !m_menu.abierto && !m_tec.abierto && !m_bloq && sel() < static_cast<int>(m_t.size())) {
+    if (m_det && !m_panel.abierto && !m_menu.abierto && !m_tec.abierto && !m_rec.abierto && !m_bloq && sel() < static_cast<int>(m_t.size())) {
         const Ficha3& t = m_t[static_cast<size_t>(sel())];
         const bool pistas = y >= 632 && x >= 800; // Elegir y Volver
         if (!pistas && !dentro({t.x.v, t.y.v, t.w.v, t.h.v}, x, y)) return opciones(Boton::B); // fuera de la tarjeta: salir
@@ -1408,7 +1826,7 @@ void Ui::tocar(float x, float y) {
         }
 }
 const Ui::ZonaBarra* Ui::barraEn(float x, float y) const {
-    if (m_bloq || m_tec.abierto) return nullptr;
+    if (m_bloq || m_tec.abierto || m_rec.abierto) return nullptr;
     const Panel* p = m_menu.abierto ? &m_menu : &m_panel;
     if (p->abierto)
         for (const auto& b : m_barras)
@@ -1437,7 +1855,8 @@ void Ui::dedoBaja(float x, float y) {
     m_g0x = m_gx = x;
     m_g0y = m_gy = y;
     m_gvx = m_gvy = m_gt = 0;
-    m_gelP = m_bloq || m_tec.abierto ? 0 : m_menu.abierto || m_panel.abierto ? 2 : m_det ? 0 : 1;
+    if (m_tec.abierto && !m_bloq) { m_tec.dedo = true; m_tec.brilla = 0; }
+    m_gelP = m_bloq || m_tec.abierto || m_rec.abierto ? 0 : m_menu.abierto || m_panel.abierto ? 2 : m_det ? 0 : 1;
     m_gel.t = 1;
     m_panel.vel = m_lado.vel = 0; // un toque detiene la lista
     if (m_tut.abierto) m_gelP = 0;
@@ -1447,6 +1866,13 @@ void Ui::dedoBaja(float x, float y) {
 void Ui::dedoMueve(float x, float y, float dt) {
     if (m_g == Gesto::Nada || m_g == Gesto::Muerto) return;
     if (m_lanza > 0) { m_g = Gesto::Nada; return; }
+    if (m_rec.abierto && !m_bloq) { // la imagen va pegada al dedo
+        if (m_g == Gesto::Toque && std::hypot(x - m_g0x, y - m_g0y) < 8) return;
+        if (m_g == Gesto::Toque) m_g = Gesto::Recorte;
+        if (m_g == Gesto::Recorte) mueveRecorte(x - m_gx, y - m_gy, true);
+        m_gx = x; m_gy = y;
+        return;
+    }
     if (m_tut.abierto && !m_bloq && (panelVisible() || !tutToca(m_g0x, m_g0y))) return; // solo se arrastra lo que se enseña
     if (dt > 0) {
         m_gvx = mez(m_gvx, (x - m_gx) / dt, .4f);
@@ -1589,11 +2015,12 @@ void Ui::paso(float dt) {
         const int p = m_tut.paso;
         const bool ya = (p == kTMover && sel() != m_tut.base) || (p == kTPestanas && m_p != m_tut.base) || (p == kTTodo && m_todo) || (p == kTOpciones && m_det)
             || (p == kTRapido && m_panel.abierto && !m_panel.grande) || (p == kTAjustes && m_panel.abierto && m_panel.grande);
-        if (ya && !m_tut.hecho) { m_tut.hecho = true; m_tut.t = 0; }
+        if (ya && !m_tut.hecho) { m_tut.hecho = true; m_tut.salto = false; m_tut.t = 0; }
         m_tut.hueco = huecoTutorial();
         m_tut.t += dt;
         m_tut.luz.t = m_tut.hecho ? 0 : 1;
         const R r = tarjetaTutorial();
+        if (m_tut.paso == kTClave && std::fabs(r.h - m_tut.h.t) > 1 && m_tut.t > .05f) { m_tut.salto = true; m_tut.t = 0; } // llegó el código
         m_tut.x.t = r.x; m_tut.y.t = r.y; m_tut.w.t = r.w; m_tut.h.t = r.h;
         m_tut.barra.t = r.y > 550 ? 1 : 0;
     } else m_tut.luz.t = m_tut.barra.t = 0;
@@ -1701,6 +2128,13 @@ void Ui::paso(float dt) {
     else if (quietud) m_tar.fija(1);
     else { m_tar.t = 1; m_tar.paso(dt, 80, .76f); } // es grande: con menos rebote basta
     m_tec.e.paso(dt, 300, 1);
+    m_rec.e.paso(dt, 300, 1);
+    for (Muelle* q : {&m_rec.x, &m_rec.y, &m_rec.z}) { if (quietud) q->fija(q->t); else q->paso(dt, 320, 1); }
+    if (m_rec.abierto && !m_rec.im.t) {
+        m_rec.im = con.recorte();
+        if (m_rec.im.fallo) { cierraRecorte(); aviso("No se pudo abrir esa imagen"); }
+    }
+    m_tec.brilla = std::max(0.f, m_tec.brilla - dt);
     if (m_avisoT > 0 && (m_avisoT -= dt) <= 0) m_avisoE.t = 0;
     if (m_vuelve > 0) m_vuelve = std::max(0.f, m_vuelve - dt / .55f);
     if (m_lanza > 0) {
@@ -2071,11 +2505,12 @@ void Ui::capsulaEstado(Lienzo& l, float a, float sube, float pista, bool cristal
         burbuja(l, tarjetaBloqueo(), lim(m_tar.v), ga); // (recién desbloqueada, todavía llegando)
         if (ga > .5f && !m_bloq && !panelVisible()) zona(m_rG, [this] { con.sonido("activation"); con.abrirAjustes(); });
     }
-    m_respira = cristal && ((e.descarga >= 0 && e.descarga < 1) || (e.nueva && e.descarga < 0));
+    m_respira = cristal && e.descarga >= 0 && e.descarga < 1; // (los destellos de una nueva solo piden un cuadro al cambiar)
     if (cristal && (e.descarga >= 0 || e.nueva)) { // la actualización: dos destellos si hay una nueva; respira mientras baja; ya lista, azul fija
         const R b = {m_rE.x + 1.5f, m_rE.y + 1.5f, m_rE.w - 3, m_rE.h - 3};
         const std::uint64_t ms = con.milis(), f = ms % 2400, sube = f < 1200 ? f : 2400 - f, n = ms % 2500; // igual que la luz de HOME: mismo reloj y misma forma
         const float pulso = e.descarga < 0 ? ((n < 120 || (n >= 260 && n < 380)) ? 1.f : 0.f) : (8 + 247.f * sube / 1200) / 255, az = e.descarga >= 1 ? .62f : .16f + .34f * pulso;
+        if (e.descarga < 0) pronto(((n < 120 ? 120 : n < 260 ? 260 : n < 380 ? 380 : 2500) - n) / 1000.f);
         l.caja(m_rE, {.16f, .48f, 1, az * a}, m_rE.h / 2);
         l.contorno(b, {.62f, .80f, 1, (e.descarga >= 1 ? .7f : .2f + .3f * pulso) * a}, b.h / 2, 1.5f);
     }
@@ -2087,25 +2522,87 @@ void Ui::capsulaEstado(Lienzo& l, float a, float sube, float pista, bool cristal
     }
     if (pista > .9f && cristal && !m_bloq) zona({x, 32, cw, 48}, [this] { boton(Boton::Rr); });
 }
+static float iconoDato(Lienzo& l, Dato::Clase k, float x, float cy, C c, bool mide) { // devuelve lo que ocupa, con su espacio
+    const char* rot = k == Dato::Ram ? "RAM" : k == Dato::RamNoua ? "RAM noua" : k == Dato::Fps ? "FPS" : k == Dato::Ip ? "IP" : nullptr; // sin un dibujo que se entienda: su nombre, tenue
+    if (rot) { if (!mide) l.texto(rot, x, cy + .5f, F14, alfa(c, .72f * c.a)); return l.ancho(rot, F14) + 7; }
+    switch (k) {
+        case Dato::Temperatura:
+            if (mide) break;
+            l.contorno({x + 2.5f, cy - 11, 7, 17}, c, 3.5f, 1.8f);
+            l.caja({x, cy + 1, 12, 12}, c, 6);
+            l.caja({x + 4.75f, cy - 4, 2.5f, 8}, c, 1.2f);
+            break;
+        case Dato::MicroSD:
+            if (!mide) l.icono("microsd", x + 9, cy, 24, c);
+            return 25;
+        case Dato::Consola:
+            if (!mide) l.icono("consola", x + 14, cy, 28, c);
+            return 36;
+        default: // el tiempo encendida: un reloj
+            if (mide) return 28;
+            l.contorno({x, cy - 9, 18, 18}, c, 9, 1.8f);
+            l.caja({x + 8.1f, cy - 5.5f, 1.8f, 6.4f}, c, .9f);
+            l.caja({x + 8.1f, cy - .9f, 5.4f, 1.8f}, c, .9f);
+            return 28;
+    }
+    return 22;
+}
+void Ui::capsulaDatos(Lienzo& l, float a) { // al centro, o más a la derecha si el nombre del usuario es largo; en el bloqueo, en el mismo lugar
+    if (a < .01f) return;
+    const Estado e = con.estado();
+    const size_t esp = e.hora.find(' ');
+    const float usuario = 22 + l.ancho(con.usuario(), F20) + 13 + std::max(26.f, l.ancho("L", F14) + 14) + 13;
+    const float reloj = l.ancho(e.hora.substr(0, esp), F40) + (esp == std::string::npos ? 0 : 7 + l.ancho(e.hora.substr(esp + 1), F16));
+    const float ini = 56 + usuario + 26 + std::max(reloj, l.ancho(e.corta, F16)) + 20, fin = W - 56 - (20 + 26 + 14 + 24 + 14 + l.ancho("100%", F18) + 14 + 31 + 20) - 60 - 12; // hasta el engrane
+    std::vector<Dato> d = e.datos;
+    float w = 0, sep = 0;
+    Fuente f = F18;
+    for (;;) { // si no caben: primero se juntan, luego la letra es más chica, y al final se quedan los primeros
+        if (d.empty()) return;
+        const float n = static_cast<float>(d.size()) - 1;
+        w = 42;
+        for (const Dato& x : d) w += iconoDato(l, x.clase, 0, 0, {}, true) + l.ancho(x.texto, f);
+        sep = n > 0 ? std::min(n > 1 ? 14.f : 18.f, ((fin - ini - w) / n - 1) / 2) : 0;
+        w += n * (2 * sep + 1);
+        if (w <= fin - ini + .5f && (n == 0 || sep >= 7)) break;
+        if (f == F18) f = F16; else { f = F18; d.pop_back(); }
+    }
+    const float cy = 56;
+    float x = std::clamp((W - w) / 2, ini, fin - w);
+    const C c = letra(a);
+    vidrio(l, {x, 32, w, 48}, 24, .36f, 0, a);
+    x += 20;
+    for (size_t i = 0; i < d.size(); ++i) {
+        if (i) { l.caja({x + sep, cy - 10, 1, 20}, alfa(c, .3f * a), 0); x += 2 * sep + 1; }
+        x += iconoDato(l, d[i].clase, x, cy, c, false);
+        l.texto(d[i].texto, x, cy, f, c);
+        x += l.ancho(d[i].texto, f);
+    }
+}
 void Ui::dibujaArriba(Lienzo& l) {
     const Estado e = con.estado();
     const bool hay = panelVisible(), bl = m_bloqE.v > .005f; // mientras un panel está abierto, su cápsula es él; al desbloquear, las pone el bloqueo
     const float w = capsulaUsuario(l, bl || (hay && m_panel.izq) ? 0 : 1, 0, m_cap.v);
     zona({56, 32, w, 48}, [this] { boton(Boton::L); });
     const float xh = 56 + w + 26;
-    l.texto(e.hora, xh, 56, F30, kBlanco);
-    l.texto(e.fecha, xh + l.ancho(e.hora, F30) + 18, 57, F18, {1, 1, 1, .9f * (1 - lim(std::max(m_nombre.v, m_col.v)))});
+    const size_t esp = e.hora.find(' '); // como en el bloqueo: los números, grandes; a.m. o p.m., chico y sobre la misma línea
+    const std::string num = e.hora.substr(0, esp), mm = esp == std::string::npos ? "" : e.hora.substr(esp + 1);
+    const float an = l.ancho(num, F40), yh = e.corta.empty() ? 56 : 46;
+    l.texto(num, xh, yh, F40, kBlanco);
+    if (!mm.empty()) l.texto(mm, xh + an + 7, yh + 8.5f, F16, kBlanco);
+    l.texto(e.corta, xh + 1, 74, F16, {1, 1, 1, .9f});
     if (m_nombre.v > .02f)
         if (const Elem* q = actual()) {
             const std::string n = recorta(l, q->nombre, F24, 420);
             l.texto(n, (W - l.ancho(n, F24)) / 2, 56, F24, {1, 1, 1, lim(m_nombre.v)});
         }
-    if (m_p == kColecciones && !coleccion.empty()) // cuál está abierta, en lugar de la fecha
+    if (m_p == kColecciones && !coleccion.empty()) // cuál está abierta, al centro
         if (const float q = lim(m_col.v) * (1 - lim(m_nombre.v)) * lim(1 - m_dv.v * 1.6f); q > .01f) {
             const std::string n = recorta(l, coleccion, F24, 420);
             l.texto(n, (W - l.ancho(n, F24)) / 2, 56, F24, {1, 1, 1, q});
         }
     capsulaEstado(l, bl ? 0 : hay && !m_panel.izq && !m_panel.grande ? 0 : 1, 0, m_cap.v); // con Ajustes, en su lugar: Ajustes sale de la burbuja
+    if (datosArriba && !(bl && datosBloqueo)) capsulaDatos(l, (1 - lim(m_bloqE.v * 4)) * (1 - lim(std::max(m_nombre.v, m_col.v) * 1.6f))); // deja su lugar al nombre
 }
 
 static const char* const kPestanas[kPaginas] = {"Juegos", "Homebrew", "Sistema", "Colecciones"};
@@ -2173,7 +2670,7 @@ void Ui::dibujaAbajo(Lienzo& l) {
     const Elem* e = actual();
     const std::string menos = m_p == 1 ? verOcultos ? "Sin ocultos" : "Ver ocultos" : recorta(l, con.nombreMenos(), F18, 160);
     const bool aj = m_panel.grande && m_panel.abierto;
-    std::vector<Pista> p = aj ? std::vector<Pista>{{"B", "Cancelar", false, Boton::B}, {"A", "Confirmar", false, Boton::A}} : m_det ? (m_gal ? std::vector<Pista>{{"A", "Usar", false, Boton::A}, {"B", "Volver", false, Boton::B}} : std::vector<Pista>{{"A", "Elegir", false, Boton::A}, {"B", "Volver", false, Boton::B}})
+    std::vector<Pista> p = aj ? std::vector<Pista>{{"B", "Cancelar", false, Boton::B}, {"A", "Confirmar", false, Boton::A}} : m_det ? (m_gal ? std::vector<Pista>{{"X", "Del teléfono", false, Boton::X}, {"Y", "Recortar", false, Boton::Y}, {"A", "Usar", false, Boton::A}, {"B", "Volver", false, Boton::B}} : std::vector<Pista>{{"A", "Elegir", false, Boton::A}, {"B", "Volver", false, Boton::B}})
         : std::vector<Pista>{{"X", "Cerrar", !con.abierto(), Boton::X}, {"Y", m_todo ? "Ver fila" : "Ver todo", false, Boton::Y},
                              {"−", menos.c_str(), m_p == 1 && !ocultos, Boton::Menos}, {"+", "Opciones", e ? e->tipo == Tipo::Sistema || e->accion == "nueva" : m_p != kColecciones, Boton::Mas}};
     if (!aj && !m_det && m_p == kColecciones && !coleccion.empty()) p.insert(p.begin(), {"B", "Colecciones", false, Boton::B});
@@ -2199,20 +2696,24 @@ void Ui::corre(Lienzo& l, const std::string& s0, float x, float cy, Fuente f, C 
     if (an <= w + .5f) { l.texto(s, x, cy, f, c); return; }
     if (!elegida || w < 20) { l.texto(recorta(l, s, f, w), x, cy, f, c); return; }
     const std::size_t clave = std::hash<std::string>{}(s);
-    auto [it, nuevo] = m_corren.try_emplace(clave, m_reloj, m_reloj);
-    if (!nuevo && m_reloj - it->second.second > .3f) it->second.first = m_reloj; // volvió a elegirse: empieza otra vez
-    it->second.second = m_reloj;
+    auto [it, nuevo] = m_corren.try_emplace(clave, m_reloj, m_cuadro);
+    if (!nuevo && m_cuadro - it->second.second > 1) it->second.first = m_reloj; // volvió a elegirse: empieza otra vez
+    it->second.second = m_cuadro;
     if (m_corren.size() > 24) // los que ya no se ven
-        for (auto k = m_corren.begin(); k != m_corren.end();) k = m_reloj - k->second.second > 1 ? m_corren.erase(k) : std::next(k);
+        for (auto k = m_corren.begin(); k != m_corren.end();) k = m_cuadro - k->second.second > 60 ? m_corren.erase(k) : std::next(k);
     constexpr float vel = 42, quieto = 1.3f, va = .35f; // px/s; pausa al principio y al final; lo que tarda en volver
     const float sobra = an - w, ida = sobra / vel, ciclo = quieto + ida + quieto + va;
-    const float t = std::fmod(m_reloj - it->second.first, ciclo);
+    const float va0 = m_reloj - it->second.first;
+    const bool ya = va0 >= std::ceil(30 / ciclo) * ciclo; // tras medio minuto descansa al principio: así la pantalla no trabaja de más
+    const float t = ya ? .3f : std::fmod(va0, ciclo);
+    if (!ya) pronto(t >= .25f && t < quieto ? quieto - t : t >= quieto + ida && t < quieto + ida + quieto ? quieto + ida + quieto - t : .02f);
+    if (!ya) m_corrio = true;
     float dx = 0, al = 1;
     if (t < quieto) dx = 0;
     else if (t < quieto + ida) { const float u = (t - quieto) / ida; dx = sobra * u * u * (3 - 2 * u); }
     else if (t < quieto + ida + quieto) dx = sobra;
     else { dx = sobra; al = 1 - lim((t - quieto - ida - quieto) / va); } // se desvanece y aparece desde el principio
-    if (t < .25f && m_reloj - it->second.first > ciclo) al = lim(t / .25f);
+    if (t < .25f && va0 > ciclo) al = lim(t / .25f);
     const R z{x, cy - 24, w, 48};
     l.recorte(&z);
     l.texto(s, x - dx, cy, f, alfa(c, al));
@@ -2223,9 +2724,14 @@ void Ui::dibujaFila(Lienzo& l, Panel& p, int i, R r, float a) {
     const Fila& f = p.f[static_cast<size_t>(i)];
     const bool elegida = p.i == i && (&p == &m_lado ? m_panel.enLado : &p == &m_panel ? !(m_panel.grande && m_panel.enLado) : true);
     if (f.grupo) { l.texto(f.nombre, r.x + 18, r.y + r.h - 13, F16, letra(.62f * a)); return; }
+    if (f.qr) { // siempre negro sobre blanco y en píxeles enteros: así lo lee cualquier teléfono
+        constexpr float k = 6;
+        dibujaQr(l, *f.qr, std::round(r.x + (r.w - (f.qr->n + 8) * k) / 2), std::round(r.y + 8), k, a);
+        return;
+    }
     if (f.parrafo) {
         float y = r.y + 19;
-        for (const auto& t : renglones(l, f.nombre, F18, r.w - 36, 40)) { l.texto(t, r.x + 18, y, F18, letra(.82f * a)); y += 26; }
+        for (const auto& t : renglones(l, idioma::ver(f.nombre), F18, r.w - 36, 40)) { l.texto(t, r.x + 18, y, F18, letra(.82f * a)); y += 26; }
         return;
     }
     if (f.cabeza) { // la canción: su nombre grande (corre si no cabe), el artista y cuánto va
@@ -2337,7 +2843,7 @@ void Ui::dibujaFila(Lienzo& l, Panel& p, int i, R r, float a) {
             }
         }
     }
-    if ((f.clase == Fila::Valor || f.clase == Fila::Dato) && f.dice) {
+    if ((f.clase == Fila::Valor || f.clase == Fila::Dato) && f.dice && !f.progreso) {
         const std::string v = idioma::ver(f.dice());
         const float vw = std::min(190.f, l.ancho(v, F18));
         corre(l, v, d - vw, cy, F18, alfa(txt, .92f), vw, elegida);
@@ -2376,10 +2882,17 @@ void Ui::dibujaPanel(Lienzo& l) { // la cápsula de su esquina se abre hasta ser
     const float ev = m_panel.e.v;
     if (!panelVisible()) { m_copiaP = -1; return; }
     l.capa(1);
-    if (m_copiaP < 0 || !escenaQuieta() || m_reloj - m_copiaP > .5f) { l.capturar(); m_copiaP = m_reloj; } // solo si algo cambió atrás
     if (m_panel.abierto) zona({0, 0, W, H}, [this] { m_panel.abierto = false; m_panel.e.t = 0; con.sonido("hide_modal"); });
     const R de = m_panel.grande ? m_rG : m_panel.izq ? m_rU : m_rE, fin = finPanel(); // Ajustes nace de su burbuja
     const bool gr = m_panel.grande;
+    const bool parte = !gr && m_panel.g.quieto(.0008f) && m_panel.g.v < .001f; // el panel de un lado: basta copiar su zona
+    if (m_copiaP < 0 || !escenaQuieta() || (m_copiaPz && !parte) || m_reloj - m_copiaP > (m_corrio ? .5f : 5.f)) { // solo si algo cambió atrás
+        const float x0 = std::min(de.x, fin.x) - 40, y0 = std::min(de.y, fin.y) - 40;
+        const R z{x0, y0, std::max(de.x + de.w, fin.x + fin.w) + 40 - x0, std::max(de.y + de.h, fin.y + fin.h) + 40 - y0};
+        l.capturar(parte ? &z : nullptr);
+        m_copiaP = m_reloj; m_copiaPz = parte;
+    }
+    if (m_panel.solo) l.caja({0, 0, W, H}, {0, 0, 0, .6f * lim(ev)}, 0); // después de la copia: el cristal conserva su luz
     const float x = gr ? fin.x + kLado + 2 : fin.x; // donde empieza lo de la derecha (crece junto con el cristal)
     const float cw = gr ? fin.x + fin.w - 24 - (x + 24) : 352;
     const bool cab = !gr && !m_panel.f.empty() && m_panel.f.front().cabeza; // la canción va donde el título
@@ -2433,7 +2946,7 @@ void Ui::dibujaPanel(Lienzo& l) { // la cápsula de su esquina se abre hasta ser
     int botones = 0;
     int grupos = 0, separan = 0;
     int parrafos = 0;
-    for (const Fila& f : m_panel.f) { botones += f.icono != nullptr; grupos += f.grupo; separan += f.separa; parrafos += f.parrafo; }
+    for (const Fila& f : m_panel.f) { botones += f.icono != nullptr; grupos += f.grupo; separan += f.separa; parrafos += f.parrafo || f.qr; }
     std::vector<int> ini, cnt;
     renglones(m_panel.f, ini, cnt);
     auto anchoBoton = [&](size_t i) { return (cw - 10.f * static_cast<float>(cnt[i] - 1)) / static_cast<float>(cnt[i]); }; // cuatro: cuadrados; menos: más anchos
@@ -2463,7 +2976,7 @@ void Ui::dibujaPanel(Lienzo& l) { // la cápsula de su esquina se abre hasta ser
             if (f.arriba) techo = y;
             continue;
         }
-        const float h = f.parrafo ? 12 + 26.f * static_cast<float>(renglones(l, f.nombre, F18, cw - 36, 40).size()) : f.cabeza ? 112 : f.grupo ? 36 : f.pinta ? 88 : f.ancha ? 66 : f.foto || f.redonda ? 76 : !f.sub.empty() ? 70 : simple;
+        const float h = f.qr ? 16 + (f.qr->n + 8) * 6.f : f.parrafo ? 12 + 26.f * static_cast<float>(renglones(l, idioma::ver(f.nombre), F18, cw - 36, 40).size()) : f.cabeza ? 112 : f.grupo ? 36 : f.pinta ? 88 : f.ancha ? 66 : f.foto || f.redonda ? 76 : !f.sub.empty() ? 70 : simple;
         rs.push_back({x + 24, y, cw, h});
         if (static_cast<int>(i) == m_panel.i) { foco0 = y; foco1 = y + h; }
         y += h + ((f.foto || f.redonda) && !f.ancha ? 6 : 0) + (f.grupo && &f != &m_panel.f.back() && (&f + 1)->ancha ? 8 : 0);
@@ -2566,12 +3079,12 @@ void Ui::dibujaPanel(Lienzo& l) { // la cápsula de su esquina se abre hasta ser
 void Ui::dibujaMenu(Lienzo& l) {
     const float ev = m_menu.e.v, bv = m_menu.b.v;
     if (ev < .004f && bv < .004f) { m_copiaM = -1; return; }
-    const auto t = renglones(l, m_menu.titulo, F24, 396, 7);
+    const auto t = renglones(l, idioma::ver(m_menu.titulo), F24, 396, 7);
     const float h = 28 + t.size() * 31.f + 16 + m_menu.f.size() * 58.f + 22, w = 460;
     const R r{(W - w) / 2, (H - h) / 2, w, h}, &de = m_menu.de; // nace de lo que la abrió
     l.caja({0, 0, W, H}, {0, 0, 0, .35f * lim(ev)}, 0);
     l.capa(2);
-    if (m_copiaM < 0 || !escenaQuieta() || !m_menu.e.quieto(.004f) || !m_panel.e.quieto(.004f) || !m_panel.fo.y.quieto() || m_reloj - m_copiaM > .5f) { l.capturar(); m_copiaM = m_reloj; }
+    if (m_copiaM < 0 || !escenaQuieta() || !m_menu.e.quieto(.004f) || !m_panel.e.quieto(.004f) || !m_panel.fo.y.quieto() || m_reloj - m_copiaM > (m_corrio || panelVisible() ? .5f : 5.f)) { l.capturar(); m_copiaM = m_reloj; }
     if (m_menu.abierto) zona({0, 0, W, H}, [this] { m_menu.abierto = false; m_menu.e.t = 0; con.sonido("hide_modal"); });
     const float vw = std::max(40.f, mez(de.w, w, ev)), vh = std::max(40.f, mez(de.h, h, bv));
     const float cx = mez(de.x + de.w / 2, W / 2, ev), cy = mez(de.y + de.h / 2, H / 2, bv);
@@ -2627,6 +3140,9 @@ void Ui::encender() {
     m_negro = quietud ? 0 : 1;
 }
 void Ui::dibujar(Lienzo& l) {
+    ++m_cuadro;
+    m_proximo = 1e9f;
+    m_corrio = false;
     if (m_negro < 1) escena(l);
     if (m_negro > 0) l.caja({0, 0, W, H}, {0, 0, 0, suave(m_negro)}, 0);
 }
@@ -2677,6 +3193,7 @@ void Ui::escena(Lienzo& l) {
     if (atras) dibujaBloqueo(l);
     dibujaPanel(l);
     dibujaTeclado(l);
+    dibujaRecorte(l);
     dibujaTutorial(l);
     dibujaMenu(l);
     if (m_avisoE.v > .01f) {
